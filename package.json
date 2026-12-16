@@ -1,0 +1,19 @@
+{
+  "name": "noor-tasbih",
+  "version": "1.1.0",
+  "private": true,
+  "description": "\u0645\u0633\u0628\u062d\u0629 \u0627\u0644\u0646\u0648\u0631 - \u0645\u0633\u0628\u062d\u0629 \u0631\u0642\u0645\u064a\u0629 \u0644\u0644\u0623\u0630\u0643\u0627\u0631 (PWA + APK)",
+  "scripts": {
+    "serve": "npx --yes http-server web -p 8080 -c-1",
+    "android:add": "cap add android && python3 scripts/prepare_android.py",
+    "android:sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/local-notifications": "^6.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

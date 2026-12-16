@@ -1,0 +1,18 @@
+{
+  "appId": "com.noor.tasbih",
+  "appName": "مسبحة النور",
+  "webDir": "web",
+  "backgroundColor": "#04060b",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_noor",
+      "iconColor": "#FF8A4C"
+    }
+  }
+}

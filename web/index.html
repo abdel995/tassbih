@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مسبحة النور</title>
+<meta name="description" content="مسبحة رقمية للأذكار تعمل دون إنترنت">
+<meta name="theme-color" content="#04060b">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<!-- الخطوط لا تحجب أول رسم للشاشة -->
+<link rel="stylesheet" href="fonts.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="fonts.css"></noscript>
+<style>:root{padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0);background:#04060b}</style>
+</head>
+<body>
+<!--APP-->
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<div id="app" dir="rtl" lang="ar">
+  <header>
+    <button class="icon" id="soundBtn" type="button" aria-label="الصوت" data-ia="soundAria">
+      <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="on" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/><path class="off" d="M16.5 9.5l5 5M21.500 9.500l-5 5"/></svg>
+    </button>
+    <div class="brand"><h1 data-i="brand">مسبحة النور</h1></div>
+    <button class="icon" id="settingsBtn" type="button" aria-label="الإعدادات" data-ia="settingsAria">
+      <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+    </button>
+  </header>
+
+  <nav id="modes" aria-label="اختر الذكر" data-ia="modesAria">
+    <button type="button" data-mode="tasbih" data-i="m_tasbih">التسبيح</button>
+    <button type="button" data-mode="istighfar" data-i="m_istighfar">الاستغفار</button>
+    <button type="button" data-mode="salawat" data-ih="m_salawat">الصلاة على النبي <span class="saw">ﷺ</span></button>
+    <button type="button" data-mode="sabah"><span data-i="m_sabah">أذكار الصباح</span><small id="sabahSmall"></small></button>
+    <button type="button" data-mode="masa"><span data-i="m_masa">أذكار المساء</span><small id="masaSmall"></small></button>
+    <button type="button" data-mode="sunnah" data-i="m_sunnah">أذكار من السنة</button>
+  </nav>
+
+  <div id="prog" hidden><span id="progTitle"></span><span id="progCount"></span><i></i></div>
+
+  <main id="stage" role="button" tabindex="0" aria-label="اضغط للتسبيح" data-ia="stageAria">
+    <div id="words">
+      <div id="dhikr"></div>
+      <div id="sep" aria-hidden="true"><i></i></div>
+      <div id="latin" dir="ltr"></div>
+      <div id="en" dir="ltr"></div>
+      <div id="meta" hidden></div>
+    </div>
+    <div id="beadZone"><canvas id="beads" aria-hidden="true"></canvas></div>
+    <div id="ringBox" aria-live="polite">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="47" fill="rgba(6,10,18,.62)"/>
+        <circle class="track" cx="50" cy="50" r="42"/>
+        <circle id="arc" class="arc" cx="50" cy="50" r="42" transform="rotate(-90 50 50)"/>
+        <g id="hand"><circle class="halo" cx="50" cy="8" r="7"/><circle cx="50" cy="8" r="3.6"/></g>
+        <path class="tick" d="M50 4.2v7.6"/>
+      </svg>
+      <div id="readout"><div id="num">0</div><div id="of">/33</div></div>
+    </div>
+    <div id="hint" data-i="hint">المس الشاشة للتسبيح</div>
+  </main>
+
+  <section id="sub"></section>
+  <div id="sunGap" aria-hidden="true"></div>
+
+  <footer>
+    <button class="act" id="undoBtn" type="button">
+      <svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/></svg><span data-i="undo">تراجع</span>
+    </button>
+    <dl>
+      <div><dt data-i="today">اليوم</dt><dd id="today">0</dd></div>
+      <div><dt data-i="total">المجموع</dt><dd id="all">0</dd></div>
+      <div><dt data-i="rounds">الدورات</dt><dd id="rounds">0</dd></div>
+    </dl>
+    <button class="act" id="resetBtn" type="button">
+      <svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 107-7H7M10 2L7 5l3 3"/></svg><span data-i="reset">تصفير</span>
+    </button>
+  </footer>
+
+  <div id="done" class="overlay" hidden>
+    <div class="card">
+      <h2 data-i="doneTitle">تَقَبَّلَ اللَّهُ مِنْكَ</h2>
+      <p id="doneInfo"></p>
+      <div id="doneExtra"></div>
+      <button class="primary" id="againBtn" type="button" data-i="again">ابدأ دورة جديدة</button>
+      <button class="ghost" id="closeDone" type="button" data-i="close" hidden>إغلاق</button>
+    </div>
+  </div>
+
+  <div id="list" class="overlay" hidden>
+    <div class="card">
+      <h2 id="listTitle"></h2>
+      <div id="items"></div>
+      <button class="ghost" id="restartList" type="button" data-i="restartList">ابدأ الأذكار من جديد</button>
+      <button class="primary" id="closeList" type="button" data-i="close">إغلاق</button>
+    </div>
+  </div>
+
+  <div id="sheet" class="overlay" hidden>
+    <div class="card">
+      <h2 data-i="settings">الإعدادات</h2>
+      <h3 data-i="lang">اللغة</h3>
+      <div class="chips" id="langChips">
+        <button type="button" data-lang="ar">العربية</button>
+        <button type="button" data-lang="en">English</button>
+      </div>
+      <h3 data-i="soundHeading">صوت الحبّة</h3>
+      <div class="chips" id="soundTypes">
+        <button type="button" data-s="wood" data-i="wood">خشب</button>
+        <button type="button" data-s="water" data-i="water">قطرة ماء</button>
+        <button type="button" data-s="digital" data-i="digital">نبضة رقمية</button>
+      </div>
+      <label class="row"><span data-i="soundFx">المؤثرات الصوتية</span><input type="checkbox" id="soundChk"></label>
+      <label class="row"><span data-i="vibe">الاهتزاز</span><input type="checkbox" id="vibeChk"></label>
+      <label class="row"><span data-i="wake">إبقاء الشاشة مضاءة</span><input type="checkbox" id="wakeChk"></label>
+
+      <section id="remBox">
+        <h3 data-i="remTitle">التذكيرات</h3>
+        <p class="note" id="remWeb" data-i="remWeb" hidden></p>
+        <div id="remRows">
+          <div class="row"><span data-i="remMorning">أذكار الصباح</span><input type="time" id="tMorn" class="tm"><input type="checkbox" id="cMorn"></div>
+          <div class="row"><span data-i="remEvening">أذكار المساء</span><input type="time" id="tEve" class="tm"><input type="checkbox" id="cEve"></div>
+          <div class="row"><span data-i="remHourly">الصلاة على النبي كل ساعة</span><input type="checkbox" id="cHour"></div>
+          <div class="row win" id="winRow"><span data-i="remFrom">من</span><select id="hFrom" class="tm"></select><span data-i="remTo">إلى</span><select id="hTo" class="tm"></select></div>
+          <h3 data-i="remLang">لغة الإشعارات</h3>
+          <div class="chips" id="nlChips">
+            <button type="button" data-nl="same" data-i="remSame">مثل التطبيق</button>
+            <button type="button" data-nl="ar">العربية</button>
+            <button type="button" data-nl="en">English</button>
+          </div>
+          <p class="note" id="remStatus" aria-live="polite"></p>
+          <button class="ghost" id="exactBtn" type="button" data-i="remExact" hidden></button>
+        </div>
+      </section>
+
+      <div id="installBox">
+        <button class="primary" id="installBtn" type="button" data-i="installBtn" hidden>ثبّت التطبيق على هاتفك</button>
+        <p id="installHelp" data-ih="installHelp">للتثبيت: افتح قائمة Chrome <b>⋮</b> ثم اختر «إضافة إلى الشاشة الرئيسية» ثم «تثبيت».</p>
+      </div>
+      <p class="credit" data-i="credit">نص الآيات بالرسم الإملائي من مشروع تنزيل Tanzil.net</p>
+      <button class="ghost" id="closeSheet" type="button" data-i="close">إغلاق</button>
+    </div>
+  </div>
+</div>
+
+<canvas id="fx" aria-hidden="true"></canvas>
+<!--/APP-->
+<script src="i18n.js" defer></script>
+<script src="data.js" defer></script>
+<script src="data-en.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
