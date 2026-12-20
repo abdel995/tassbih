@@ -25,7 +25,10 @@
     <button class="icon" id="soundBtn" type="button" aria-label="الصوت" data-ia="soundAria">
       <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="on" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/><path class="off" d="M16.5 9.5l5 5M21.500 9.500l-5 5"/></svg>
     </button>
-    <div class="brand"><h1 data-i="brand">مسبحة النور</h1></div>
+    <div class="brand"><h1 id="brandTxt" data-i="brand">مسبحة النور</h1></div>
+    <button class="icon" id="micBtn" type="button" aria-label="العدّ بالصوت" aria-pressed="false" data-ia="voiceAria">
+      <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4M9 21h6"/></svg>
+    </button>
     <button class="icon" id="settingsBtn" type="button" aria-label="الإعدادات" data-ia="settingsAria">
       <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
     </button>
@@ -117,6 +120,8 @@
       <label class="row"><span data-i="soundFx">المؤثرات الصوتية</span><input type="checkbox" id="soundChk"></label>
       <label class="row"><span data-i="vibe">الاهتزاز</span><input type="checkbox" id="vibeChk"></label>
       <label class="row"><span data-i="wake">إبقاء الشاشة مضاءة</span><input type="checkbox" id="wakeChk"></label>
+      <label class="row"><span data-i="voiceRow">العدّ بالصوت (بالعربية)</span><input type="checkbox" id="voiceChk"></label>
+      <p class="note" data-i="voiceNote"></p>
 
       <section id="remBox">
         <h3 data-i="remTitle">التذكيرات</h3>
@@ -152,6 +157,7 @@
 <script src="i18n.js" defer></script>
 <script src="data.js" defer></script>
 <script src="data-en.js" defer></script>
+<script src="voice.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>

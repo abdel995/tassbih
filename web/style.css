@@ -28,6 +28,13 @@ header{flex:none;display:flex;align-items:center;gap:8px}
 .brand{flex:1;min-width:0;text-align:center}
 h1{font-weight:500;font-size:.95rem;color:var(--dim)}
 .icon{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:50%;background:rgba(20,28,40,.55);border:1px solid var(--edge)}
+#micBtn{position:relative}
+#micBtn[aria-pressed=true]{color:#fff;border-color:rgba(255,160,100,.8);background:rgba(255,138,76,.22);box-shadow:0 0 14px rgba(255,138,76,.45)}
+#micBtn[aria-pressed=true]::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid rgba(255,138,76,.6);animation:micPulse 1.7s ease-out infinite;pointer-events:none}
+@keyframes micPulse{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.4);opacity:0}}
+.brand h1{transition:color .25s}
+.brand h1.heard{color:var(--ink);font-family:var(--f-quran);font-size:1.05rem;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl}
+.brand h1.msg{color:var(--gold);font-size:.78rem;line-height:1.4;font-weight:500}
 #soundBtn .off{display:none}
 #soundBtn.muted .off{display:inline}
 #soundBtn.muted .on{display:none}

@@ -37,7 +37,7 @@ const S = {
   rounds: { tasbih: 0, istighfar: 0, salawat: 0, sabah: 0, masa: 0, sunnah: 0 },
   col: { sabah: { i: 0, c: {} }, masa: { i: 0, c: {} }, sunnah: { i: 0, c: {} } }, colDay: dayKey(),
   istForm: 'short', salForm: 'short', salTarget: 100,
-  sound: true, soundType: 'wood', vibe: true, wake: true,
+  sound: true, soundType: 'wood', vibe: true, wake: true, voice: false,
   lang: saved ? 'ar' : (/^ar/i.test(navigator.language || '') ? 'ar' : 'en'), // من لم يخزّن لغة (نسخة قديمة) يبقى عربياً
   remMorn: true, tMorn: '09:30', remEve: true, tEve: '18:00', remHour: true, hFrom: 7, hTo: 22, nlang: 'same', asked: false,
   day: dayKey(), today: 0, all: 0
@@ -861,6 +861,91 @@ async function wakeLock() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { wakeLock(); render(); refreshExact(); } else saveNow();
 });
+
+/* ---------- العدّ بالصوت ---------- */
+const NV = window.NoorVoice;
+let vEngine = null, vOn = false, capT = 0, capLast = '';
+const brandTxt = $('brandTxt');
+function caption(text, kind, ms) { // نص مؤقت في رأس الصفحة مكان اسم التطبيق
+  clearTimeout(capT);
+  if (text !== capLast) { capLast = text; brandTxt.textContent = text; }
+  brandTxt.className = kind || '';
+  capT = setTimeout(() => { capLast = ''; brandTxt.textContent = T('brand'); brandTxt.className = ''; }, ms || 2200);
+}
+// الأذكار بنصّها العربي دائماً (حتى لو كانت الواجهة بالإنجليزية): المستخدم ينطق بالعربية
+function voicePhrases() {
+  const t = target(), c = get();
+  if (t && c >= t) return null;
+  const ar = window.ADHKAR;
+  if (isCol()) { const it = ar[S.mode][pos()]; return it ? { key: S.mode + it.id, texts: [it.text] } : null; }
+  if (S.mode === 'tasbih') { const p = Math.min(2, Math.floor(c / 33)); return { key: 't' + p, texts: [TASBIH[p].text] }; }
+  if (S.mode === 'istighfar') {
+    return S.istForm === 'short'
+      ? { key: 'is', texts: [ISTIGHFAR.short.text, 'أستغفر الله العظيم'] }
+      : { key: 'it', texts: [ISTIGHFAR.tawba.text, 'أستغفر الله العظيم وأتوب إليه'] };
+  }
+  return S.salForm === 'short'
+    ? { key: 'ss', texts: [SALAWAT.short.text, 'اللهم صل على محمد', 'اللهم صل وسلم وبارك على نبينا محمد', 'صلى الله عليه وسلم'] }
+    : { key: 'si', texts: [SALAWAT.ibrahim.text] };
+}
+function voiceMode() {
+  if (document.visibilityState !== 'visible' || !$('done').hidden || !$('list').hidden || !$('sheet').hidden) return 'drop'; // نافذة مفتوحة: لا نعدّ
+  if (pending && pending.block) return 'hold'; // انتقال إلى الذكر التالي: نحتفظ بما قيل للذكر الجديد
+  return 'ok';
+}
+const vCounter = NV ? new NV.Counter({ phrases: voicePhrases, mode: voiceMode, onRep: () => count() }) : null;
+const vHandlers = {
+  session: () => vCounter.newSession(),
+  text: (t, fin) => {
+    vCounter.feed(t, fin);
+    if (voiceMode() !== 'ok') return;
+    const words = NV.tokens(t);
+    caption(lang === 'ar' ? words.slice(-4).join(' ') : T('vListening'), lang === 'ar' ? 'heard' : '', 1800);
+  },
+  end: () => vCounter.flush(),
+  state: s => {
+    if (s === 'denied' || s === 'unsupported' || s === 'nomic') {
+      vOn = false; S.voice = false; save(); syncVoice();
+      caption(T(s === 'denied' ? 'vDenied' : s === 'nomic' ? 'vNoMic' : 'vUnsupported'), 'msg', 4500);
+    } else if (s === 'network') caption(T('vNetwork'), 'msg', 3500);
+    else if (s === 'listening') { if (!capLast) caption(T('vListening'), '', 1500); }
+    else if (s === 'stopped') syncVoice();
+  }
+};
+// كلمات قيلت أثناء الانتقال بين الأذكار بقيت محفوظة: نعالجها فور انتهاء الانتقال دون انتظار كلام جديد
+let kickT = 0;
+const kick = () => { if (vOn && vCounter.last && voiceMode() === 'ok') vCounter.feed(vCounter.last, false); };
+function syncVoice() {
+  clearInterval(kickT); if (vOn) kickT = setInterval(kick, 350);
+  $('micBtn').setAttribute('aria-pressed', vOn);
+  $('voiceChk').checked = vOn;
+}
+async function startVoice(silent) {
+  if (vOn) return;
+  if (!vEngine && NV && !window.PREVIEW) vEngine = NV.createEngine(vHandlers);
+  if (!vEngine) { S.voice = false; syncVoice(); if (!silent) caption(T('vUnsupported'), 'msg', 4500); return; }
+  vOn = true; S.voice = true; save(); syncVoice();
+  let ok = true;
+  try { ok = await vEngine.start(); } catch (e) { ok = false; }
+  if (ok === false && vOn) { vOn = false; S.voice = false; save(); syncVoice(); }
+}
+function haltVoice(keepIntent) {
+  if (!vOn) return;
+  vOn = false;
+  try { vEngine.stop(); vCounter.flush(); } catch (e) {}
+  if (!keepIntent) { S.voice = false; save(); }
+  syncVoice();
+}
+const toggleVoice = () => { audio(); if (vOn) haltVoice(false); else startVoice(false); sfx.click(); };
+$('micBtn').addEventListener('click', toggleVoice);
+$('voiceChk').addEventListener('change', e => { if (e.target.checked !== vOn) toggleVoice(); });
+// الميكروفون لا يعمل والتطبيق في الخلفية: نوقفه ونعيده عند العودة
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') haltVoice(true);
+  else if (S.voice && !vOn) startVoice(true);
+});
+if (S.voice) setTimeout(() => { if (document.visibilityState === 'visible') startVoice(true); else S.voice = true; }, 800);
+syncVoice();
 
 /* ---------- التذكيرات (تطبيق الأندرويد) ---------- */
 const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
