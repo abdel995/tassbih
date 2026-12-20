@@ -25,14 +25,19 @@ const TAHLIL = {
   en: 'There is no god but Allah alone, with no partner. His is the dominion and His is the praise, and He is able to do all things.'
 };
 const COLS = { sabah: { daily: true }, masa: { daily: true }, sunnah: { daily: false } };
+(window.OCC || []).forEach(p => { COLS[p.mode] = { daily: false, pack: true }; }); // حقائب المناسبات تُعامَل كأوراد متسلسلة
 const isCol = (m = S.mode) => m in COLS;
+const seqOf = m => !!(COLS[m] && (COLS[m].daily || COLS[m].pack)); // وِرد يُتمّ عنصراً بعد عنصر ثم تظهر شاشة الإتمام
+const BUILTIN = ['tasbih', 'istighfar', 'salawat'];
+const isCustom = (m = S.mode) => typeof m === 'string' && m.startsWith('c_');
+const isOcc = (m = S.mode) => !!(COLS[m] && COLS[m].pack);
 
 /* ---------- الحالة ---------- */
 const KEY = 'noor-tasbih-v1';
 const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
-const S = {
+const defaults = () => ({
   mode: 'tasbih', counts: { tasbih: 0, istighfar: 0, salawat: 0 },
   rounds: { tasbih: 0, istighfar: 0, salawat: 0, sabah: 0, masa: 0, sunnah: 0 },
   col: { sabah: { i: 0, c: {} }, masa: { i: 0, c: {} }, sunnah: { i: 0, c: {} } }, colDay: dayKey(),
@@ -40,9 +45,24 @@ const S = {
   sound: true, soundType: 'wood', vibe: true, wake: true, voice: false,
   lang: saved ? 'ar' : (/^ar/i.test(navigator.language || '') ? 'ar' : 'en'), // من لم يخزّن لغة (نسخة قديمة) يبقى عربياً
   remMorn: true, tMorn: '09:30', remEve: true, tEve: '18:00', remHour: true, hFrom: 7, hTo: 22, nlang: 'same', asked: false,
-  day: dayKey(), today: 0, all: 0
-};
-if (saved) Object.assign(S, saved, { counts: { ...S.counts, ...saved.counts }, rounds: { ...S.rounds, ...saved.rounds }, col: { ...S.col, ...saved.col }, colDay: saved.colDay || saved.day });
+  day: dayKey(), today: 0, all: 0,
+  hist: {}, longest: 0, goal: { type: 'taps', taps: 100 }, custom: [], fs: 1, hc: false, vol: false
+});
+const S = defaults();
+if (saved) Object.assign(S, saved, {
+  counts: { ...S.counts, ...saved.counts }, rounds: { ...S.rounds, ...saved.rounds }, col: { ...S.col, ...saved.col }, colDay: saved.colDay || saved.day,
+  goal: { ...S.goal, ...(saved.goal && typeof saved.goal === 'object' ? saved.goal : {}) },
+  hist: saved.hist && typeof saved.hist === 'object' ? saved.hist : {}, custom: Array.isArray(saved.custom) ? saved.custom : []
+});
+const cu = (m = S.mode) => S.custom.find(c => 'c_' + c.id === m);
+const modeOk = m => m in COLS || BUILTIN.includes(m) || (isCustom(m) && !!cu(m));
+function ensure() { // عدّادات الأوراد الجديدة والأذكار الخاصة تُنشأ عند الحاجة
+  for (const m in COLS) { if (!S.col[m]) S.col[m] = { i: 0, c: {} }; if (typeof S.rounds[m] !== 'number') S.rounds[m] = 0; }
+  S.custom.forEach(c => { const m = 'c_' + c.id; if (typeof S.counts[m] !== 'number') S.counts[m] = 0; if (typeof S.rounds[m] !== 'number') S.rounds[m] = 0; });
+  if (!modeOk(S.mode)) S.mode = 'tasbih';
+}
+ensure();
+let locked = false; // قفل العدّ: لا يُحفظ بين الجلسات
 // الحفظ مؤجَّل قليلاً كي لا تتأخر اللمسة بكتابة التخزين، ويُفرَّغ عند مغادرة التطبيق
 let saveT = 0;
 const saveNow = () => { clearTimeout(saveT); saveT = 0; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
@@ -52,6 +72,39 @@ const rollDay = () => {
   if (S.day !== dayKey()) { S.day = dayKey(); S.today = 0; }
   if (S.colDay !== dayKey()) { S.colDay = dayKey(); S.col.sabah = { i: 0, c: {} }; S.col.masa = { i: 0, c: {} }; }
 };
+
+/* ---------- الهدف اليومي والسلسلة ---------- */
+const keyOf = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const dayNo = k => { const [y, m, d] = String(k).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+const rec = (k = dayKey()) => S.hist[k] || (S.hist[k] = { c: 0, m: false, e: false, g: false });
+function streakNow() { // إن لم يتحقق هدف اليوم بعد تُحسب السلسلة من أمس فلا تنقطع قبل انتهاء اليوم
+  const d = new Date(), t = S.hist[keyOf(d)], today = !!(t && t.g);
+  if (!today) d.setDate(d.getDate() - 1);
+  let n = 0;
+  for (let r = S.hist[keyOf(d)]; r && r.g; r = S.hist[keyOf(d)]) { n++; d.setDate(d.getDate() - 1); }
+  return { n, today };
+}
+function bestStreak() {
+  const days = Object.keys(S.hist).filter(k => S.hist[k] && S.hist[k].g).map(dayNo).filter(Number.isFinite).sort((a, b) => a - b);
+  let best = 0, run = 0, prev = -9;
+  for (const d of days) { run = d === prev + 1 ? run + 1 : 1; prev = d; if (run > best) best = run; }
+  return Math.max(best, S.longest | 0);
+}
+function evalGoal(silent) {
+  rollDay();
+  const r = rec();
+  if (COL.sabah && allDone('sabah')) r.m = true;
+  if (COL.masa && allDone('masa')) r.e = true;
+  const was = r.g;
+  r.g = S.goal.type === 'adhkar' ? !!(r.m && r.e) : r.c >= Math.max(1, S.goal.taps | 0);
+  if (r.g) S.longest = Math.max(S.longest | 0, streakNow().n);
+  if (r.g && !was && !silent) goalCelebrate();
+}
+const bump = d => { const r = rec(); r.c = Math.max(0, r.c + d); evalGoal(d < 0); };
+function goalCelebrate() {
+  caption(T('goalMet'), 'msg', 3800);
+  if (!calm && W) { const [x, y] = centre(); wave(x, y, RR() * 1.1, ORG, 6); burst(x, y, 28, 6, ORG); }
+}
 const asked = new URLSearchParams(location.search).get('m');
 if (asked && (asked in COLS || asked in S.counts)) S.mode = asked;
 
@@ -71,16 +124,22 @@ function localize() {
 localize();
 const shownOf = o => lang === 'en' ? { text: o.latin, latin: '', en: o.en } : { text: o.text, latin: '', en: '' };
 const colName = m => T('m_' + m);
+const cText = c => lang === 'en' ? (c.en || c.ar || '') : (c.ar || c.en || ''); // نص الذكر الخاص حسب لغة التطبيق
+const longCustom = () => isCustom() && !!cu() && cText(cu()).length > (lang === 'en' ? 80 : 70); // النص الطويل يُعرض بشكل صفحة قراءة
+const rdr = () => isCol() || longCustom();
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pillName = c => { const t = cText(c).replace(/\s+/g, ' ').trim(); return t.length > 20 ? t.slice(0, 19) + '…' : t; };
+const modeLabel = m => isCustom(m) ? esc(cu(m) ? pillName(cu(m)) : '') : T('m_' + m); // قد يحوي وسماً (الصلاة على النبي)
 
 const pos = (m = S.mode) => Math.max(0, Math.min(COL[m].length - 1, S.col[m].i));
 const item = () => COL[S.mode][pos()];
 const done1 = (m, it) => it.n > 0 && (S.col[m].c[it.id] || 0) >= it.n;
 const doneCount = m => COL[m].filter(it => done1(m, it)).length;
 const allDone = m => doneCount(m) === COL[m].length;
-const get = () => isCol() ? S.col[S.mode].c[item().id] || 0 : S.counts[S.mode];
+const get = () => isCol() ? S.col[S.mode].c[item().id] || 0 : S.counts[S.mode] || 0;
 const put = v => { if (isCol()) S.col[S.mode].c[item().id] = v; else S.counts[S.mode] = v; };
 
-const target = () => isCol() ? item().n : S.mode === 'tasbih' ? 99 : S.mode === 'istighfar' ? 100 : S.salTarget; // 0 = مفتوح
+const target = () => isCol() ? item().n : isCustom() ? (cu() ? cu().n : 0) : S.mode === 'tasbih' ? 99 : S.mode === 'istighfar' ? 100 : S.salTarget; // 0 = مفتوح
 let hold = null; // وقفة قصيرة عند اكتمال 33
 const markOf = n => n >= 33 ? 33 : n > 1 ? n : 0; // مكان الحبّة البرتقالية
 function view() {
@@ -88,6 +147,10 @@ function view() {
   if (isCol()) {
     const it = item(), n = it.n ? Math.min(c, it.n) : (c ? (c - 1) % 33 + 1 : 0);
     return { key: S.mode + it.id, text: it.text, latin: '', en: '', n, size: it.n || 33, shown: c, pos: c, mark: it.n ? markOf(it.n) : 33, of: it.n ? `/${it.n}` : '∞' };
+  }
+  if (isCustom()) {
+    const q = cu(), t = q.n, n = t ? Math.min(c, t) : (c === 0 ? 0 : (c - 1) % 33 + 1);
+    return { key: S.mode, text: cText(q).trim(), latin: lang === 'en' ? q.tr || '' : '', en: lang === 'en' ? q.mean || '' : '', n, size: t || 33, shown: c, pos: c, mark: t ? markOf(t) : 33, of: t ? `/${t}` : '∞' };
   }
   if (S.mode === 'tasbih') {
     let p = Math.min(2, Math.floor(c / 33));
@@ -174,7 +237,8 @@ const sfx = {
 function sparkle(start, k) {
   for (let i = 0; i < k; i++) noise({ at: start + Math.random() * k * .028, from: 3500 + Math.random() * 6000, q: 18, peak: .12 + Math.random() * .2, decay: .035 });
 }
-const buzz = p => { if (S.vibe && navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} };
+let quiet = false, lastBuzz = null; // عند العدّ بأزرار الصوت يهتز الجهاز من الجانب الأصلي
+const buzz = p => { if (!S.vibe) return; if (quiet) { lastBuzz = p; return; } if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} };
 
 /* ---------- الرسوم ---------- */
 // تُرسم الطبقات الثقيلة (السديم، الكواكب، الشمس، الحبّات) مرة واحدة في صور صغيرة ثم تُنسخ كل إطار،
@@ -202,6 +266,8 @@ const TINT = {
   masa: [[38, 58, 140], [128, 62, 142]],
   sunnah: [[40, 92, 128], [176, 62, 104]]
 };
+TINT.custom = [[58, 80, 138], [150, 88, 158]];
+(window.OCC || []).forEach(p => { TINT[p.mode] = p.tint; }); // لون السماء لكل حقيبة
 let tintMode = 'tasbih', nebMode = '', nebA = null, nebB = null, nebT = 1;
 const nebCache = new Map(), planetCache = new Map();
 let sunSpr = null, glowSpr = null, starGlow = null, beadSpr = null, beadGlowSpr = null, orbGlowSpr = null;
@@ -494,9 +560,20 @@ function frame(t) {
 /* ---------- الواجهة ---------- */
 const E = {};
 ['app', 'dhikr', 'latin', 'en', 'meta', 'words', 'prog', 'progTitle', 'progCount', 'num', 'of', 'today', 'all', 'rounds', 'undoBtn', 'hint', 'sub', 'ringBox', 'arc', 'hand', 'sabahSmall', 'masaSmall', 'stage'].forEach(id => { E[id] = $(id); });
-const modeBtns = [...document.querySelectorAll('#modes button')];
+const modesEl = $('modes');
 const txt = (el, v) => { v = String(v); if (el._v !== v) { el._v = v; el.textContent = v; } };
-const fade = () => { const w = E.words; w.classList.toggle('more', isCol() && w.scrollHeight - w.scrollTop - w.clientHeight > 6); };
+// نصّ طويل أو خط كبير في الصفحة الرئيسية: نصغّر الخط بقدر ما يلزم كي تبقى الحبّات والحلقة ظاهرة
+function fitWords() {
+  const d = E.dhikr;
+  d.style.removeProperty('--fs');
+  if (rdr() || !E.stage.clientHeight) return;
+  const bz = $('beadZone'), min = parseFloat(getComputedStyle(bz).minHeight) || 90;
+  const avail = E.stage.clientHeight - E.ringBox.offsetHeight - min - (E.hint.offsetHeight ? E.hint.offsetHeight + 6 : 0) - 4;
+  let k = FSZ[S.fs] || 1, n = 0;
+  while (E.words.offsetHeight > avail && k > .45 && n++ < 14) { k *= .92; d.style.setProperty('--fs', k.toFixed(3)); }
+}
+const layoutText = () => { fitWords(); fade(); };
+const fade = () => { const w = E.words; w.classList.toggle('more', rdr() && w.scrollHeight - w.scrollTop - w.clientHeight > 6); };
 // حركات بواجهة الويب الحركية: لا تُجبر المتصفح على إعادة حساب التخطيط عند كل لمسة
 const anim = (el, kf, o) => (calm || !el.animate) ? null : el.animate(kf, o);
 let enterAnim = null;
@@ -523,39 +600,36 @@ function sizeClass(L, reader) {
 }
 function render() {
   rollDay();
-  const v = view(), c = get(), reader = isCol();
+  if (!modeOk(S.mode)) S.mode = 'tasbih';
+  const v = view(), c = get(), reader = rdr();
   cur = v; beadsDirty = true;
   E.app.classList.toggle('reader', reader);
-  tintMode = S.mode;
-  if (S.mode !== lastMode) {
-    lastMode = S.mode; cenDirty = true;
-    let on = null;
-    modeBtns.forEach(b => { const p = b.dataset.mode === S.mode; b.setAttribute('aria-pressed', p); if (p) on = b; });
-    if (on && on.scrollIntoView) on.scrollIntoView({ inline: 'center', block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
-  }
-  const key = lang + (v.key || '') + v.text;
+  tintMode = TINT[S.mode] ? S.mode : 'custom';
+  if (S.mode !== lastMode) { lastMode = S.mode; cenDirty = true; syncModes(true); } else syncModes();
+  const key = lang + (v.key || '') + v.text + (v.latin || '') + (v.en || '');
   if (key !== lastKey) {
     lastKey = key; cenDirty = true;
     const d = E.dhikr;
     d.textContent = v.text;
     d.className = sizeClass(v.text.length, reader);
-    if (reader && item().quran) d.classList.add('quran');
+    if (isCol() && item().quran) d.classList.add('quran');
     A.enter(d);
     txt(E.latin, v.latin || ''); E.latin.classList.toggle('sm', (v.latin || '').length > 34);
     txt(E.en, v.en || '');
     const m = E.meta;
-    m.hidden = !reader;
-    if (reader) {
-      const it = item();
+    m.classList.toggle('plain', !isCol());
+    if (isCol()) {
+      const it = item(); m.hidden = false;
       m.innerHTML = (it.virtue ? `<div class="virtue">${it.virtue}</div>` : '') + (it.note ? `<div class="note">${it.note}</div>` : '') + `<div>${it.src}</div>`;
-    }
+    } else if (reader && (v.latin || v.en)) { m.hidden = false; m.textContent = [v.latin, v.en].filter(Boolean).join('\n'); }
+    else m.hidden = true;
     E.words.scrollTop = 0;
     bpos = v.pos; bvel = 0; // الخيط يقفز إلى موضعه الجديد عند تغيّر الذكر
-    requestAnimationFrame(fade);
+    requestAnimationFrame(layoutText);
   }
-  E.prog.hidden = !reader;
-  if (reader) {
-    const daily = COLS[S.mode].daily, len = COL[S.mode].length;
+  E.prog.hidden = !isCol();
+  if (isCol()) {
+    const daily = seqOf(S.mode), len = COL[S.mode].length;
     txt(E.progTitle, item().title);
     txt(E.progCount, `${pos() + 1} / ${len}`);
     E.prog.style.setProperty('--p', daily ? doneCount(S.mode) / len : (pos() + 1) / len);
@@ -563,10 +637,11 @@ function render() {
   ['sabah', 'masa'].forEach(m => { const n = doneCount(m); txt(E[m + 'Small'], n ? `${n}/${COL[m].length}` : ''); });
   txt(E.num, v.shown); txt(E.of, v.of);
   setRing(v.size ? v.n / v.size : 0);
-  txt(E.today, S.today); txt($('all'), S.all); txt(E.rounds, S.rounds[S.mode]);
+  txt(E.today, S.today); txt($('all'), S.all); txt(E.rounds, S.rounds[S.mode] || 0); txt($('streakN'), streakNow().n);
   E.undoBtn.disabled = c === 0;
   E.hint.style.visibility = c > 2 ? 'hidden' : 'visible';
   renderSub(v, c);
+  renderVeil(); syncWidget();
 }
 
 let subSig = '';
@@ -583,6 +658,11 @@ function renderSub(v, c) {
     }
     el.querySelector('[data-go="-1"]').disabled = pos() === 0;
     el.querySelector('[data-go="1"]').disabled = pos() === COL[S.mode].length - 1;
+    return;
+  }
+  if (isCustom()) {
+    const sig = lang + S.mode + 'edit';
+    if (subSig !== sig) { subSig = sig; cenDirty = true; el.innerHTML = `<div class="chips"><button type="button" data-edit="1">${T('editCustom')}</button></div>`; }
     return;
   }
   if (S.mode === 'tasbih') {
@@ -636,20 +716,20 @@ function count(x, y) {
   if (pending && pending.block) return;
   flush();
   rollDay();
-  const daily = isCol() && COLS[S.mode].daily;
+  const daily = isCol() && seqOf(S.mode);
   const t = target();
   if (t && get() >= t) {
     if (daily && !allDone(S.mode)) goTo(nextOpen(S.mode, pos())); else showDone();
     return;
   }
   const c = get() + 1; put(c);
-  S.today++; S.all++;
+  S.today++; S.all++; bump(1);
   const phaseEnd = S.mode === 'tasbih' && c % 33 === 0;
   if (phaseEnd) hold = c / 33 - 1;
   const itemEnd = t && c === t;
   const finished = itemEnd && (!daily || allDone(S.mode));
   const lap = !t && c % 33 === 0;
-  if (finished || lap) S.rounds[S.mode]++;
+  if (finished || lap) S.rounds[S.mode] = (S.rounds[S.mode] || 0) + 1;
   save(); render();
 
   const [cx, cy] = centre();
@@ -688,8 +768,8 @@ function showDone() {
   const t = target();
   $('closeDone').hidden = !isCol();
   $('againBtn').textContent = isCol() ? T('startOver') : T('again');
-  $('doneInfo').textContent = isCol() ? (COLS[S.mode].daily ? T('doneCol', colName(S.mode)) : T('doneItem', item().title, t))
-    : S.mode === 'tasbih' ? T('doneTasbih') : S.mode === 'istighfar' ? T('doneIst') : T('doneSal', t);
+  $('doneInfo').textContent = isCol() ? (seqOf(S.mode) ? T('doneCol', colName(S.mode)) : T('doneItem', item().title, t))
+    : isCustom() ? T('doneCustom', pillName(cu()), t) : S.mode === 'tasbih' ? T('doneTasbih') : S.mode === 'istighfar' ? T('doneIst') : T('doneSal', t);
   $('doneExtra').innerHTML = S.mode === 'tasbih'
     ? `<small>${T('tahlilLbl')}</small>` + (lang === 'en' ? `<p class="tl">${TAHLIL.latin}</p><small>${TAHLIL.en}</small>` : `<p>${TAHLIL.ar}</p>`) : '';
   $('done').hidden = false;
@@ -712,29 +792,36 @@ function restartAll(m) {
 
 /* ---------- الأحداث ---------- */
 const stage = E.stage;
-stage.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0 && !(isCol() && e.target.closest('#words'))) count(e.clientX, e.clientY); });
+stage.addEventListener('pointerdown', e => { if (!locked && e.isPrimary && e.button === 0 && !(rdr() && e.target.closest('#words'))) count(e.clientX, e.clientY); });
 // في صفحات القراءة يُحسب النقر على النص، أما السحب للتمرير فلا
-E.words.addEventListener('click', e => { if (isCol()) count(e.clientX, e.clientY); });
+E.words.addEventListener('click', e => { if (!locked && rdr()) count(e.clientX, e.clientY); });
 E.words.addEventListener('scroll', fade, { passive: true });
-stage.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); count(); } });
+stage.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); if (!locked) count(); } });
 // متصفحات الهاتف تسمح بالصوت بعد رفع الإصبع
 ['pointerup', 'keydown'].forEach(n => addEventListener(n, () => { audio(); wakeLock(); }, { passive: true }));
 addEventListener('contextmenu', e => e.preventDefault());
 
-$('modes').addEventListener('click', e => {
-  const b = e.target.closest('button');
-  if (!b || b.dataset.mode === S.mode) return;
+function switchMode(m) {
+  if (m === S.mode || !modeOk(m)) return;
   cancel();
-  S.mode = b.dataset.mode; save(); render();
+  S.mode = m; save(); render();
   sfx.whoosh(true); energy = .8;
   const [x, y] = centre(); wave(x, y, RR() * .8, TEAL);
   checkDone();
   if (S.mode === 'sunnah') openList();
+}
+$('modes').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.act === 'occ') { renderOcc(); $('occ').hidden = false; sfx.click(); return; }
+  if (b.dataset.act === 'addc') { openEditor(null); sfx.click(); return; }
+  switchMode(b.dataset.mode);
 });
 E.sub.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   const d = b.dataset;
+  if (d.edit) { openEditor(S.mode.slice(2)); sfx.click(); return; }
   if (d.go) { if (d.go === 'list') { openList(); sfx.click(); } else goTo(pos() + +d.go); return; }
   if (d.ist) S.istForm = d.ist;
   if (d.sal) S.salForm = d.sal;
@@ -746,9 +833,9 @@ E.undoBtn.addEventListener('click', () => {
   const c = get();
   if (!c) return;
   const t = target();
-  const daily = isCol() && COLS[S.mode].daily;
-  if (daily ? (c === t && allDone(S.mode)) : (t ? c === t : c % 33 === 0)) S.rounds[S.mode] = Math.max(0, S.rounds[S.mode] - 1);
-  put(c - 1); S.today = Math.max(0, S.today - 1); S.all = Math.max(0, S.all - 1);
+  const daily = isCol() && seqOf(S.mode);
+  if (daily ? (c === t && allDone(S.mode)) : (t ? c === t : c % 33 === 0)) S.rounds[S.mode] = Math.max(0, (S.rounds[S.mode] || 0) - 1);
+  put(c - 1); S.today = Math.max(0, S.today - 1); S.all = Math.max(0, S.all - 1); bump(-1);
   save(); render(); sfx.whoosh(false); buzz(10);
 });
 let armT;
@@ -761,11 +848,11 @@ $('resetBtn').addEventListener('click', () => {
   }
   disarm(); restart(); sfx.whoosh(false);
 });
-$('againBtn').addEventListener('click', () => { if (isCol() && COLS[S.mode].daily) restartAll(S.mode); else restart(); });
+$('againBtn').addEventListener('click', () => { if (isCol() && seqOf(S.mode)) restartAll(S.mode); else restart(); });
 $('closeDone').addEventListener('click', () => { $('done').hidden = true; sfx.whoosh(false); });
 // عند فتح صفحة مكتملة. أوراد الصباح والمساء لا تعرض الشاشة إلا لحظة إتمامها
 function checkDone(justNow) {
-  if (isCol() && COLS[S.mode].daily) { if (justNow && allDone(S.mode)) showDone(); return; }
+  if (isCol() && seqOf(S.mode)) { if (justNow && allDone(S.mode)) showDone(); return; }
   if (isCol() && !justNow) return;
   const t = target(); if (t && get() >= t) showDone();
 }
@@ -777,7 +864,7 @@ function openList() {
     const c = S.col[m].c[it.id] || 0, full = done1(m, it);
     return `<button type="button" data-i="${i}" class="${full ? 'full' : ''}" aria-current="${i === pos()}"><span>${it.title}</span><small>${full ? '✓ ' : ''}${it.n ? `${Math.min(c, it.n)} / ${it.n}` : c || '∞'}</small></button>`;
   }).join('');
-  $('restartList').hidden = !COLS[m].daily;
+  $('restartList').hidden = !seqOf(m);
   disarmList();
   $('list').hidden = false;
   $('items').querySelector('[aria-current=true]').scrollIntoView({ block: 'center' });
@@ -804,6 +891,8 @@ function applyLang() {
   localize();
   lastKey = ''; subSig = '';
   if (!$('list').hidden) openList();
+  if (!$('stats').hidden) renderStats();
+  if (!$('occ').hidden) renderOcc();
   disarm();
 }
 function setLang(l) {
@@ -828,12 +917,14 @@ function syncSettings() {
   $('cEve').checked = S.remEve; $('tEve').value = S.tEve;
   $('cHour').checked = S.remHour; $('hFrom').value = S.hFrom; $('hTo').value = S.hTo;
   $('winRow').hidden = !S.remHour;
+  document.querySelectorAll('#fsChips button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.fs === S.fs));
+  $('hcChk').checked = !!S.hc; $('volChk').checked = !!S.vol;
 }
 $('soundBtn').addEventListener('click', () => { S.sound = !S.sound; save(); syncSettings(); sfx.tap(); });
 $('settingsBtn').addEventListener('click', () => { $('sheet').hidden = false; sfx.whoosh(true); refreshExact(); });
 $('closeSheet').addEventListener('click', () => { $('sheet').hidden = true; sfx.whoosh(false); });
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('sheet').hidden = true; });
-addEventListener('keydown', e => { if (e.key === 'Escape') { $('sheet').hidden = true; $('list').hidden = true; } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !locked) ['sheet', 'list', 'occ', 'stats', 'cedit', 'impc'].forEach(id => { $(id).hidden = true; }); });
 $('soundTypes').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   S.soundType = b.dataset.s; S.sound = true; save(); syncSettings(); sfx.tap();
@@ -859,8 +950,10 @@ async function wakeLock() {
   locking = false;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { wakeLock(); render(); refreshExact(); } else saveNow();
+  if (document.visibilityState === 'visible') { wakeLock(); takeWidget(); render(); refreshExact(); } else { saveNow(); syncWidget(true); }
 });
+
+const overlayOpen = () => !!document.querySelector('.overlay:not([hidden])');
 
 /* ---------- العدّ بالصوت ---------- */
 const NV = window.NoorVoice;
@@ -878,6 +971,7 @@ function voicePhrases() {
   if (t && c >= t) return null;
   const ar = window.ADHKAR;
   if (isCol()) { const it = ar[S.mode][pos()]; return it ? { key: S.mode + it.id, texts: [it.text] } : null; }
+  if (isCustom()) { const q = cu(); return q && q.ar ? { key: S.mode + q.ar.length, texts: [q.ar] } : null; } // بالعربية فقط
   if (S.mode === 'tasbih') { const p = Math.min(2, Math.floor(c / 33)); return { key: 't' + p, texts: [TASBIH[p].text] }; }
   if (S.mode === 'istighfar') {
     return S.istForm === 'short'
@@ -889,7 +983,7 @@ function voicePhrases() {
     : { key: 'si', texts: [SALAWAT.ibrahim.text] };
 }
 function voiceMode() {
-  if (document.visibilityState !== 'visible' || !$('done').hidden || !$('list').hidden || !$('sheet').hidden) return 'drop'; // نافذة مفتوحة: لا نعدّ
+  if (document.visibilityState !== 'visible' || overlayOpen()) return 'drop'; // نافذة مفتوحة: لا نعدّ
   if (pending && pending.block) return 'hold'; // انتقال إلى الذكر التالي: نحتفظ بما قيل للذكر الجديد
   return 'ok';
 }
@@ -1009,6 +1103,349 @@ if (LN) {
   setTimeout(() => { const first = !S.asked; S.asked = true; saveNow(); scheduleReminders(first); }, delay);
 }
 
+/* ---------- أقراص الأوراد: الأذكار الخاصة والمناسبات ---------- */
+let modesSig = '';
+function syncModes(force) {
+  const sig = lang + '\u0001' + S.custom.map(c => c.id + '\u0002' + cText(c)).join('\u0001') + '\u0001' + (isOcc() ? S.mode : '');
+  const rebuilt = sig !== modesSig;
+  if (rebuilt) {
+    modesSig = sig;
+    modesEl.querySelectorAll('[data-x]').forEach(b => b.remove());
+    const add = (cls, set, label) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.x = '1'; b.className = cls; set(b.dataset); b.textContent = label;
+      modesEl.appendChild(b);
+    };
+    S.custom.forEach(c => add('cp', d => { d.mode = 'c_' + c.id; }, pillName(c)));
+    add('xp', d => { d.act = 'occ'; }, isOcc() ? T('m_' + S.mode) : T('occasions'));
+    add('xp add', d => { d.act = 'addc'; }, T('addCustom'));
+  }
+  if (rebuilt || force) {
+    let on = null;
+    modesEl.querySelectorAll('button').forEach(b => {
+      const p = b.dataset.mode ? b.dataset.mode === S.mode : (b.dataset.act === 'occ' && isOcc());
+      b.setAttribute('aria-pressed', p); if (p) on = b;
+    });
+    if (on && force && on.scrollIntoView) on.scrollIntoView({ inline: 'center', block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+  }
+}
+
+/* ---------- محرّر الذكر الخاص ---------- */
+let editId = null, delArm = 0;
+function disarmDel() { clearTimeout(delArm); delArm = 0; const b = $('ceDel'); b.classList.remove('arm'); b.textContent = T('del'); }
+function openEditor(id) {
+  editId = id || null;
+  const q = id ? S.custom.find(c => c.id === id) : null;
+  $('ceTitle').textContent = T(q ? 'editTitle' : 'newCustom');
+  $('ceAr').value = q ? q.ar : ''; $('ceEn').value = q ? q.en : '';
+  $('ceAr').placeholder = $('ceEn').placeholder = T('phArText');
+  $('ceTr').value = q ? q.tr : ''; $('ceMean').value = q ? q.mean : '';
+  const open = !!q && q.n === 0;
+  $('ceOpen').checked = open; $('ceN').value = q && q.n ? q.n : 33; $('ceN').disabled = open;
+  $('ceErr').hidden = true; disarmDel(); $('ceDel').hidden = !q;
+  $('cedit').hidden = false;
+  if (!q) setTimeout(() => { try { $(lang === 'en' ? 'ceEn' : 'ceAr').focus({ preventScroll: true }); } catch (e) {} }, 60);
+}
+function saveEditor() {
+  const ar = $('ceAr').value.trim(), en = $('ceEn').value.trim(), tr = $('ceTr').value.trim(), mean = $('ceMean').value.trim();
+  const err = k => { const e = $('ceErr'); e.textContent = T(k); e.hidden = false; };
+  if (!ar && !en) return err('errNeedText');
+  let n = 0;
+  if (!$('ceOpen').checked) { n = Math.floor(+$('ceN').value); if (!(n >= 1 && n <= 100000)) return err('errNum'); }
+  if (!editId && S.custom.length >= 30) return err('errMax');
+  if (editId) {
+    const q = S.custom.find(c => c.id === editId), m = 'c_' + q.id;
+    Object.assign(q, { ar, en, tr, mean, n });
+    if (n && (S.counts[m] || 0) > n) S.counts[m] = n;
+  } else {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    S.custom.push({ id, ar, en, tr, mean, n }); ensure();
+    cancel(); S.mode = 'c_' + id;
+  }
+  $('cedit').hidden = true; saveNow(); lastKey = ''; subSig = ''; render(); sfx.whoosh(true);
+  requestAnimationFrame(() => { resizeBeads(); fade(); });
+  checkDone();
+}
+$('ceSave').addEventListener('click', saveEditor);
+$('ceCancel').addEventListener('click', () => { $('cedit').hidden = true; sfx.whoosh(false); });
+$('ceOpen').addEventListener('change', e => { $('ceN').disabled = e.target.checked; });
+const stepN = d => { const v = Math.floor(+$('ceN').value) || 1; $('ceN').value = Math.max(1, Math.min(100000, v + d)); $('ceOpen').checked = false; $('ceN').disabled = false; };
+$('ceMinus').addEventListener('click', () => stepN(-1));
+$('cePlus').addEventListener('click', () => stepN(1));
+$('ceDel').addEventListener('click', () => {
+  if (!delArm) { const b = $('ceDel'); b.classList.add('arm'); b.textContent = T('tapAgain'); delArm = setTimeout(disarmDel, 2500); sfx.click(); return; }
+  const m = 'c_' + editId;
+  S.custom = S.custom.filter(c => c.id !== editId);
+  delete S.counts[m]; delete S.rounds[m];
+  if (S.mode === m) { cancel(); S.mode = 'tasbih'; }
+  $('cedit').hidden = true; $('done').hidden = true; saveNow(); lastKey = ''; subSig = ''; render(); sfx.whoosh(false);
+});
+
+/* ---------- المناسبات ---------- */
+function renderOcc() {
+  $('occList').innerHTML = (window.OCC || []).map(p => {
+    const m = p.mode, [c, w] = p.tint;
+    return `<button type="button" data-pack="${m}" aria-current="${S.mode === m}"><i style="background:linear-gradient(135deg,rgb(${c}),rgb(${w}))"></i><span><b>${T('m_' + m)}</b><small>${T('d_' + m)}</small></span><em>${doneCount(m)}/${COL[m].length}</em></button>`;
+  }).join('');
+}
+$('occList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('occ').hidden = true; switchMode(b.dataset.pack); });
+$('closeOcc').addEventListener('click', () => { $('occ').hidden = true; sfx.whoosh(false); });
+
+/* ---------- الإحصائيات ---------- */
+function renderStats() {
+  const { n, today } = streakNow(), best = bestStreak();
+  const r = S.hist[dayKey()] || { c: 0, m: false, e: false, g: false }, g = S.goal, tap = g.type === 'taps';
+  const frac = tap ? Math.min(1, r.c / Math.max(1, g.taps)) : ((r.m ? 1 : 0) + (r.e ? 1 : 0)) / 2;
+  const days = []; let mx = 1, sum7 = 0;
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const q = S.hist[keyOf(d)] || { c: 0, g: false };
+    days.push({ d, c: q.c, g: q.g, now: i === 0 }); mx = Math.max(mx, q.c); sum7 += q.c;
+  }
+  const loc = lang === 'en' ? 'en' : 'ar', dot = ok => `<i class="dot${ok ? ' on' : ''}"></i>`;
+  const pre = [33, 100, 300, 500, 1000].map(v => `<button type="button" data-gn="${v}" aria-pressed="${g.taps === v}">${v}</button>`).join('');
+  $('statsBody').innerHTML =
+    `<div class="st2"><div class="big"><b>${T('daysTxt', n)}</b><span>${T('curStreak')}</span></div><div class="big"><b>${T('daysTxt', best)}</b><span>${T('bestStreak')}</span></div></div>` +
+    `<p class="note">${today ? T('streakOk') : n ? T('streakAlive') : T('streakNone')}</p>` +
+    `<h3>${T('goal')}</h3>` +
+    `<div class="chips col"><button type="button" data-gt="adhkar" aria-pressed="${!tap}">${T('goalAdhkar')}</button><button type="button" data-gt="taps" aria-pressed="${tap}">${T('goalTaps')}</button></div>` +
+    `<div class="gbar" style="--p:${frac}"><i></i></div>` +
+    (tap
+      ? `<div class="gl"><span>${T('ofN', r.c, g.taps)}</span></div><div class="chips">${pre}</div><label class="gn"><input id="goalN" type="number" inputmode="numeric" min="1" max="100000" value="${g.taps}" dir="ltr"><span>${T('goalPerDay')}</span></label>`
+      : `<div class="gl"><span>${dot(r.m)}${T('remMorning')}</span><span>${dot(r.e)}${T('remEvening')}</span></div>`) +
+    `<h3>${T('last7')}</h3><div class="wk">${days.map(x => `<div class="${x.now ? 'now ' : ''}${x.g ? 'met' : ''}"><small>${x.c || ''}</small><span class="col"><i style="--h:${x.c ? Math.max(.08, x.c / mx) : 0}"></i></span><em>${x.d.toLocaleDateString(loc, { weekday: 'short' })}</em></div>`).join('')}</div>` +
+    `<dl class="tot"><div><dt>${T('today')}</dt><dd>${S.today}</dd></div><div><dt>${T('sum7')}</dt><dd>${sum7}</dd></div><div><dt>${T('total')}</dt><dd>${S.all}</dd></div></dl>`;
+}
+const openStats = () => { renderStats(); $('stats').hidden = false; sfx.whoosh(true); };
+$('statsBtn').addEventListener('click', openStats);
+$('statsBtn').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); openStats(); } });
+$('statsOpen').addEventListener('click', openStats);
+$('closeStats').addEventListener('click', () => { $('stats').hidden = true; sfx.whoosh(false); });
+$('statsBody').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.gt) S.goal.type = b.dataset.gt; else if (b.dataset.gn) S.goal.taps = +b.dataset.gn; else return;
+  evalGoal(true); save(); renderStats(); render(); sfx.click();
+});
+$('statsBody').addEventListener('change', e => {
+  if (e.target.id !== 'goalN') return;
+  S.goal.taps = Math.max(1, Math.min(100000, Math.floor(+e.target.value) || S.goal.taps));
+  evalGoal(true); save(); renderStats(); render();
+});
+['occ', 'stats', 'sheet'].forEach(id => $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).hidden = true; }));
+// بعد منتصف الليل: يوم جديد وهدف جديد، والسجلّ السابق يبقى
+setInterval(() => { if (S.day !== dayKey()) { render(); if (!$('stats').hidden) renderStats(); } }, 30000);
+
+/* ---------- قفل العدّ ---------- */
+const veil = $('veil'), unBtn = $('unlockBtn');
+function renderVeil() {
+  if (!locked) return;
+  const v = view(), nm = modeLabel(S.mode);
+  if (veil._n !== nm) { veil._n = nm; $('vname').innerHTML = nm; }
+  txt($('vcount'), v.shown); txt($('vof'), v.of);
+}
+let holdT = 0;
+function holdStop() { clearTimeout(holdT); holdT = 0; unBtn.classList.remove('hold'); }
+function holdStart() {
+  if (holdT) return;
+  unBtn.classList.add('hold');
+  holdT = setTimeout(() => { holdT = 0; unBtn.classList.remove('hold'); setLock(false); sfx.whoosh(false); buzz(30); }, 1000);
+}
+function setLock(on) {
+  locked = on; veil.hidden = !on; holdStop();
+  const b = $('lockBtn'); b.setAttribute('aria-pressed', on); b.classList.toggle('on', on);
+  if (on) { veil._n = null; renderVeil(); try { unBtn.focus({ preventScroll: true }); } catch (e) {} }
+  else { try { stage.focus({ preventScroll: true }); } catch (e) {} }
+}
+$('lockBtn').addEventListener('click', () => { if (!locked) { setLock(true); sfx.click(); buzz(20); } });
+unBtn.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; try { unBtn.setPointerCapture(e.pointerId); } catch (x) {} holdStart(); });
+['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach(n => unBtn.addEventListener(n, holdStop));
+unBtn.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); holdStart(); } });
+unBtn.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') holdStop(); });
+veil.addEventListener('pointerdown', e => { if (!e.target.closest('#unlockBtn')) anim(unBtn, [{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'none' }], { duration: 260 }); });
+
+/* ---------- المظهر: حجم الخط والتباين العالي ---------- */
+const FSZ = [.86, 1, 1.2, 1.42];
+function applyLook() {
+  const r = document.documentElement;
+  r.style.setProperty('--fs', FSZ[S.fs] || 1); r.dataset.fs = S.fs; r.classList.toggle('hc', !!S.hc);
+  cenDirty = true; requestAnimationFrame(() => { layoutText(); resizeBeads(); resize(); });
+}
+$('fsChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.fs = +b.dataset.fs; save(); applyLook(); syncSettings(); sfx.click(); });
+$('hcChk').addEventListener('change', e => { S.hc = e.target.checked; save(); applyLook(); });
+
+/* ---------- أزرار الصوت والودجت (تطبيق الأندرويد فقط) ---------- */
+const plug = n => native && window.Capacitor ? ((window.Capacitor.Plugins && window.Capacitor.Plugins[n]) || (window.Capacitor.registerPlugin && window.Capacitor.registerPlugin(n))) : null;
+const NN = plug('NoorNative');
+$('volBox').hidden = !NN;
+if (!NN) $('vtip').dataset.i = 'lockTipWeb';
+function syncVol() { if (!NN) return; try { NN.setVolumeCounting({ enabled: !!S.vol && !overlayOpen() }); } catch (e) {} }
+function volCount() {
+  if (!S.vol || overlayOpen()) return;
+  quiet = true; lastBuzz = null;
+  try { count(); } finally { quiet = false; }
+  if (S.vibe && lastBuzz != null && NN) { try { NN.vibrate({ pattern: [].concat(lastBuzz) }); } catch (e) {} }
+}
+if (NN) { try { NN.addListener('volume', volCount); } catch (e) {} }
+$('volChk').addEventListener('change', e => { S.vol = e.target.checked; save(); syncVol(); if (S.vol && NN && S.vibe) { try { NN.vibrate({ pattern: [30] }); } catch (x) {} } });
+{ const mo = new MutationObserver(syncVol); document.querySelectorAll('.overlay').forEach(o => mo.observe(o, { attributes: true, attributeFilter: ['hidden'] })); }
+
+let wT = 0;
+function widgetState() {
+  const v = view();
+  let name, size;
+  if (isCol()) { const it = item(); name = it.title; size = it.n || 0; }
+  else if (isCustom()) { const q = cu(); name = pillName(q); size = q.n || 0; }
+  else if (S.mode === 'tasbih') { const p = TASBIH[v.phase || 0]; name = lang === 'en' ? p.latin : p.short; size = 33; }
+  else { name = T('m_' + S.mode).replace(/<[^>]*>/g, '').trim(); size = S.mode === 'istighfar' ? 100 : S.salTarget; }
+  return { mode: S.mode, item: isCol() ? item().id : '', name, shown: v.shown, size, lang };
+}
+function syncWidget(now) {
+  if (!NN) return;
+  clearTimeout(wT);
+  const go = () => { try { NN.syncWidget(widgetState()); } catch (e) {} };
+  if (now === true) go(); else wT = setTimeout(go, 400);
+}
+// ضغطات الودجت تُخزَّن في الجانب الأصلي وتُضاف هنا عند فتح التطبيق
+function applyWidget(p) {
+  rollDay();
+  let any = false;
+  for (const k of Object.keys(p)) {
+    const d = Math.floor(+p[k]); if (!(d > 0)) continue;
+    const [m, id] = k.split('|');
+    let add = 0;
+    if (m in COLS) {
+      const it = (COL[m] || []).find(x => x.id === id);
+      if (!it || !S.col[m]) continue;
+      const c0 = S.col[m].c[id] || 0, c1 = it.n ? Math.min(it.n, c0 + d) : c0 + d;
+      S.col[m].c[id] = c1; add = c1 - c0;
+    } else if (BUILTIN.includes(m) || (isCustom(m) && cu(m))) {
+      const t = m === 'tasbih' ? 99 : m === 'istighfar' ? 100 : m === 'salawat' ? S.salTarget : cu(m).n;
+      const c0 = S.counts[m] || 0, c1 = t ? Math.min(t, c0 + d) : c0 + d;
+      S.counts[m] = c1; add = c1 - c0;
+      if (t && c0 < t && c1 === t) S.rounds[m] = (S.rounds[m] || 0) + 1;
+    } else continue;
+    if (add > 0) { S.today += add; S.all += add; bump(add); any = true; }
+  }
+  if (any) { save(); render(); }
+}
+async function takeWidget() {
+  if (!NN) return;
+  try { const r = await NN.takePendingDelta(); const p = r && r.pending ? JSON.parse(r.pending) : null; if (p && typeof p === 'object') applyWidget(p); } catch (e) {}
+}
+addEventListener('pagehide', () => syncWidget(true));
+
+/* ---------- النسخ الاحتياطي ---------- */
+let msgT = 0;
+function dataMsg(t, bad) {
+  const e = $('dataMsg'); e.textContent = t; e.classList.toggle('bad', !!bad);
+  clearTimeout(msgT); msgT = setTimeout(() => { e.textContent = ''; }, 7000);
+}
+const pad2 = n => String(n).padStart(2, '0');
+function backupObj() {
+  const d = JSON.parse(JSON.stringify(S)); delete d.voice; delete d.asked;
+  return { app: 'noor-tasbih', version: 1, exportedAt: new Date().toISOString(), data: d };
+}
+async function exportBackup() {
+  const json = JSON.stringify(backupObj(), null, 1), t = new Date();
+  const name = `noor-tasbih-backup-${t.getFullYear()}-${pad2(t.getMonth() + 1)}-${pad2(t.getDate())}.json`;
+  try {
+    const FSP = plug('Filesystem'), SH = plug('Share');
+    if (native && FSP && SH) {
+      const r = await FSP.writeFile({ path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
+      await SH.share({ title: name, url: r.uri, dialogTitle: name });
+    } else {
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+    dataMsg(T('expDone'));
+  } catch (e) { if (!/cancel/i.test(String(e && e.message || e))) dataMsg(T('expFail'), true); }
+}
+// التحقق وتنظيف كل حقل قبل الاستبدال: النوع والمدى والمفاتيح المسموحة
+function sanitize(d) {
+  const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!isObj(d) || !['counts', 'hist', 'custom', 'col', 'all', 'rounds'].some(k => k in d)) return null;
+  const int = (v, lo, hi, def) => { v = Math.floor(+v); return Number.isFinite(v) && v >= lo && v <= hi ? v : def; };
+  const bool = (v, def) => typeof v === 'boolean' ? v : def;
+  const pick = (v, list, def) => list.includes(v) ? v : def;
+  const KEY = /^[A-Za-z0-9_-]{1,48}$/, DAY = /^\d{4}-\d{1,2}-\d{1,2}$/, HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const num = v => int(v, 0, 1e9, 0);
+  const cnt = src => { const r = {}; if (isObj(src)) for (const k of Object.keys(src).slice(0, 200)) if (KEY.test(k)) r[k] = num(src[k]); return r; };
+  const o = defaults(); o.lang = lang;
+  o.custom = [];
+  const seen = new Set();
+  if (Array.isArray(d.custom)) for (const c of d.custom.slice(0, 30)) {
+    if (!isObj(c) || !/^[a-z0-9]{3,24}$/i.test(String(c.id)) || seen.has(String(c.id))) continue;
+    const q = { id: String(c.id), ar: typeof c.ar === 'string' ? c.ar.slice(0, 600).trim() : '', en: typeof c.en === 'string' ? c.en.slice(0, 600).trim() : '', tr: typeof c.tr === 'string' ? c.tr.slice(0, 200) : '', mean: typeof c.mean === 'string' ? c.mean.slice(0, 300) : '', n: int(c.n, 0, 100000, 0) };
+    if (!q.ar && !q.en) continue;
+    seen.add(q.id); o.custom.push(q);
+  }
+  const okKey = (k, extra) => BUILTIN.includes(k) || extra(k) || (k.startsWith('c_') && seen.has(k.slice(2)));
+  o.counts = {}; const cc = cnt(d.counts); for (const k in cc) if (okKey(k, () => false)) o.counts[k] = cc[k];
+  for (const k of BUILTIN) if (!(k in o.counts)) o.counts[k] = 0;
+  o.rounds = {}; const rr = cnt(d.rounds); for (const k in rr) if (okKey(k, x => x in COLS)) o.rounds[k] = rr[k];
+  o.col = {};
+  for (const m of Object.keys(COLS)) {
+    const src = isObj(d.col) && isObj(d.col[m]) ? d.col[m] : {}, c = {};
+    if (isObj(src.c)) for (const k of Object.keys(src.c).slice(0, 80)) if (KEY.test(k)) c[k] = int(src.c[k], 0, 1e6, 0);
+    o.col[m] = { i: int(src.i, 0, 200, 0), c };
+  }
+  o.colDay = typeof d.colDay === 'string' && DAY.test(d.colDay) ? d.colDay : dayKey();
+  o.day = typeof d.day === 'string' && DAY.test(d.day) ? d.day : dayKey();
+  o.today = num(d.today); o.all = num(d.all);
+  o.istForm = pick(d.istForm, Object.keys(ISTIGHFAR), 'short'); o.salForm = pick(d.salForm, Object.keys(SALAWAT), 'short');
+  o.salTarget = int(d.salTarget, 0, 100000, 100);
+  o.sound = bool(d.sound, true); o.soundType = pick(d.soundType, ['wood', 'water', 'digital'], 'wood');
+  o.vibe = bool(d.vibe, true); o.wake = bool(d.wake, true); o.voice = false;
+  o.lang = pick(d.lang, ['ar', 'en'], lang);
+  o.remMorn = bool(d.remMorn, true); o.remEve = bool(d.remEve, true); o.remHour = bool(d.remHour, true);
+  o.tMorn = typeof d.tMorn === 'string' && HM.test(d.tMorn) ? d.tMorn : '09:30'; o.tEve = typeof d.tEve === 'string' && HM.test(d.tEve) ? d.tEve : '18:00';
+  o.hFrom = int(d.hFrom, 0, 23, 7); o.hTo = int(d.hTo, 0, 23, 22); o.nlang = pick(d.nlang, ['same', 'ar', 'en'], 'same');
+  o.hist = {};
+  if (isObj(d.hist)) for (const k of Object.keys(d.hist).slice(0, 6000)) { const r = d.hist[k]; if (DAY.test(k) && isObj(r)) o.hist[k] = { c: num(r.c), m: r.m === true, e: r.e === true, g: r.g === true }; }
+  o.longest = int(d.longest, 0, 100000, 0);
+  o.goal = { type: isObj(d.goal) && d.goal.type === 'adhkar' ? 'adhkar' : 'taps', taps: int(isObj(d.goal) ? d.goal.taps : 100, 1, 100000, 100) };
+  o.fs = int(d.fs, 0, 3, 1); o.hc = bool(d.hc, false); o.vol = bool(d.vol, false);
+  o.asked = S.asked;
+  o.mode = typeof d.mode === 'string' && (BUILTIN.includes(d.mode) || d.mode in COLS || (isCustom(d.mode) && seen.has(d.mode.slice(2)))) ? d.mode : 'tasbih';
+  return o;
+}
+let pendingImport = null;
+async function readBackup(f) {
+  if (f.size > 3e6) return dataMsg(T('errBig'), true);
+  let o;
+  try { o = JSON.parse(await f.text()); } catch (e) { return dataMsg(T('errNotJson'), true); }
+  if (!o || typeof o !== 'object' || o.app !== 'noor-tasbih') return dataMsg(T('errNotNoor'), true);
+  if (!Number.isInteger(o.version) || o.version < 1) return dataMsg(T('errNotJson'), true);
+  if (o.version > 1) return dataMsg(T('errNewer'), true);
+  const clean = sanitize(o.data);
+  if (!clean) return dataMsg(T('errEmpty'), true);
+  pendingImport = clean;
+  const when = typeof o.exportedAt === 'string' && !isNaN(Date.parse(o.exportedAt)) ? new Date(o.exportedAt).toLocaleDateString(lang === 'en' ? 'en' : 'ar', { year: 'numeric', month: 'long', day: 'numeric' }) : '-';
+  const row = (k, v) => `<li><span>${k}</span><b>${esc(v)}</b></li>`;
+  $('impSum').innerHTML = row(T('expDate'), when) + row(T('total'), clean.all) + row(T('histDays'), Object.keys(clean.hist).length) + row(T('customCount'), clean.custom.length);
+  $('impc').hidden = false;
+}
+function applyImport(clean) {
+  cancel(); setLock(false);
+  const keepVoice = vOn;
+  for (const k of Object.keys(S)) delete S[k];
+  Object.assign(S, clean, { voice: keepVoice });
+  ensure();
+  lang = I[S.lang] ? S.lang : 'ar';
+  saveNow();
+  modesSig = ''; lastKey = ''; subSig = ''; lastMode = '';
+  applyLang(); applyLook(); syncSettings(); render();
+  requestAnimationFrame(() => { resize(); resizeBeads(); fade(); });
+  rescheduleSoon(); syncVol();
+  dataMsg(T('impDone'));
+}
+$('exportBtn').addEventListener('click', exportBackup);
+$('importBtn').addEventListener('click', () => { $('importFile').value = ''; $('importFile').click(); });
+$('importFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) readBackup(f); });
+$('impNo').addEventListener('click', () => { pendingImport = null; $('impc').hidden = true; });
+$('impYes').addEventListener('click', () => { const c = pendingImport; pendingImport = null; $('impc').hidden = true; if (c) applyImport(c); });
+
 /* ---------- التثبيت ---------- */
 if (window.PREVIEW || native) $('installBox').hidden = true; // لا حاجة لزر التثبيت داخل تطبيق الأندرويد
 else {
@@ -1020,10 +1457,10 @@ else {
   if ('serviceWorker' in navigator && !window.PREVIEW) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-addEventListener('resize', () => { resize(); resizeBeads(); fade(); });
-if (document.fonts) document.fonts.ready.then(() => { fade(); resize(); resizeBeads(); });
+addEventListener('resize', () => { resize(); resizeBeads(); layoutText(); });
+if (document.fonts) document.fonts.ready.then(() => { layoutText(); resize(); resizeBeads(); });
 if (window.ResizeObserver) new ResizeObserver(() => { resizeBeads(); resize(); }).observe($('beadZone'));
-applyLang(); syncSettings(); render(); resize(); resizeBeads();
+applyLang(); applyLook(); syncSettings(); render(); resize(); resizeBeads(); syncVol(); takeWidget();
 bpos = cur.pos;
 requestAnimationFrame(frame);
 })();

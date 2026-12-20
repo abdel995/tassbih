@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """يُشغَّل بعد `cap add android`: أيقونة التطبيق، أيقونة الإشعارات، شاشة البداية الداكنة،
 وصلاحيات التذكيرات (إشعارات، تنبيه دقيق، إعادة الجدولة بعد إعادة تشغيل الهاتف، اهتزاز)."""
-import glob, os, re, shutil, sys
+import glob, json, os, re, shutil, sys
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -81,4 +81,31 @@ if os.path.exists(MANIFEST):
     if 'screenOrientation' not in m:
         m = re.sub(r'<activity\b', '<activity android:screenOrientation="portrait"', m, count=1)
     open(MANIFEST, 'w', encoding='utf-8').write(m)
+# 6) الكود الأصلي: أزرار الصوت + الودجت (مجلد android-native)
+NATIVE = os.path.join(ROOT, 'android-native')
+cfg = json.load(open(os.path.join(ROOT, 'capacitor.config.json'), encoding='utf-8'))
+pkg = cfg['appId']
+JAVA_DIR = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java', *pkg.split('.'))
+os.makedirs(JAVA_DIR, exist_ok=True)
+for f in glob.glob(os.path.join(NATIVE, 'java', '*.java')):
+    code = open(f, encoding='utf-8').read()
+    code = re.sub(r'^package\s+[\w.]+;', 'package %s;' % pkg, code, count=1, flags=re.M)
+    open(os.path.join(JAVA_DIR, os.path.basename(f)), 'w', encoding='utf-8').write(code)  # يستبدل MainActivity الفارغ
+for sub in ('layout', 'xml', 'drawable'):
+    dst = os.path.join(RES, sub)
+    os.makedirs(dst, exist_ok=True)
+    for f in glob.glob(os.path.join(NATIVE, 'res', sub, '*')):
+        shutil.copy(f, dst)
+if os.path.exists(MANIFEST):
+    m = open(MANIFEST, encoding='utf-8').read()
+    if 'NoorWidgetProvider' not in m:
+        receiver = (
+            '\n        <receiver android:name=".NoorWidgetProvider" android:exported="false" android:label="@string/app_name">'
+            '\n            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>'
+            '\n            <meta-data android:name="android.appwidget.provider" android:resource="@xml/noor_widget_info" />'
+            '\n        </receiver>\n    ')
+        assert '</application>' in m, 'AndroidManifest.xml بلا application'
+        m = m.replace('</application>', receiver + '</application>', 1)
+        open(MANIFEST, 'w', encoding='utf-8').write(m)
+
 print('تم تجهيز مشروع أندرويد')

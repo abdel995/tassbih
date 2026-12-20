@@ -1,5 +1,5 @@
-const CACHE = 'noor-tasbih-v5';
-const SHELL = ['./', 'index.html', 'style.css', 'fonts.css', 'i18n.js', 'data.js', 'data-en.js', 'voice.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
+const CACHE = 'noor-tasbih-v6';
+const SHELL = ['./', 'index.html', 'style.css', 'fonts.css', 'i18n.js', 'data.js', 'data-en.js', 'occasions.js', 'voice.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 // يحفظ fonts.css وكل ملفات الخطوط التي يشير إليها (محلية، أو من Google إن لم تتوفر النسخة المحلية)
 async function warm(cache, cssUrl, depth = 0) {

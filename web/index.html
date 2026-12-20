@@ -29,6 +29,9 @@
     <button class="icon" id="micBtn" type="button" aria-label="العدّ بالصوت" aria-pressed="false" data-ia="voiceAria">
       <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4M9 21h6"/></svg>
     </button>
+    <button class="icon" id="lockBtn" type="button" aria-label="قفل العدّ" aria-pressed="false" data-ia="lockAria">
+      <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path class="cl" d="M8 11V8a4 4 0 018 0v3"/><path class="op" d="M8 11V8a4 4 0 017.6-1.7"/></svg>
+    </button>
     <button class="icon" id="settingsBtn" type="button" aria-label="الإعدادات" data-ia="settingsAria">
       <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
     </button>
@@ -74,10 +77,11 @@
     <button class="act" id="undoBtn" type="button">
       <svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/></svg><span data-i="undo">تراجع</span>
     </button>
-    <dl>
+    <dl id="statsBtn" role="button" tabindex="0" aria-label="عرض الإحصائيات" data-ia="statsAria">
       <div><dt data-i="today">اليوم</dt><dd id="today">0</dd></div>
       <div><dt data-i="total">المجموع</dt><dd id="all">0</dd></div>
       <div><dt data-i="rounds">الدورات</dt><dd id="rounds">0</dd></div>
+      <div class="sk"><dt data-i="streak">السلسلة</dt><dd id="streakN">0</dd></div>
     </dl>
     <button class="act" id="resetBtn" type="button">
       <svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 107-7H7M10 2L7 5l3 3"/></svg><span data-i="reset">تصفير</span>
@@ -111,6 +115,14 @@
         <button type="button" data-lang="ar">العربية</button>
         <button type="button" data-lang="en">English</button>
       </div>
+      <h3 data-i="look">المظهر</h3>
+      <div class="chips" id="fsChips" role="group" aria-label="حجم خط الذكر" data-ia="fsHeading">
+        <button type="button" data-fs="0" data-i="fs0">صغير</button>
+        <button type="button" data-fs="1" data-i="fs1">متوسط</button>
+        <button type="button" data-fs="2" data-i="fs2">كبير</button>
+        <button type="button" data-fs="3" data-i="fs3">كبير جداً</button>
+      </div>
+      <label class="row"><span data-i="hc">تباين عالٍ</span><input type="checkbox" id="hcChk"></label>
       <h3 data-i="soundHeading">صوت الحبّة</h3>
       <div class="chips" id="soundTypes">
         <button type="button" data-s="wood" data-i="wood">خشب</button>
@@ -122,6 +134,11 @@
       <label class="row"><span data-i="wake">إبقاء الشاشة مضاءة</span><input type="checkbox" id="wakeChk"></label>
       <label class="row"><span data-i="voiceRow">العدّ بالصوت (بالعربية)</span><input type="checkbox" id="voiceChk"></label>
       <p class="note" data-i="voiceNote"></p>
+      <div id="volBox" hidden>
+        <label class="row"><span data-i="volRow">العدّ بأزرار الصوت</span><input type="checkbox" id="volChk"></label>
+        <p class="note" data-i="volNote"></p>
+      </div>
+      <button class="ghost" id="statsOpen" type="button" data-i="stats">الإحصائيات</button>
 
       <section id="remBox">
         <h3 data-i="remTitle">التذكيرات</h3>
@@ -142,6 +159,17 @@
         </div>
       </section>
 
+      <section id="dataBox">
+        <h3 data-i="dataHeading">النسخ الاحتياطي</h3>
+        <div class="two">
+          <button class="ghost" id="exportBtn" type="button" data-i="exportBtn">تصدير</button>
+          <button class="ghost" id="importBtn" type="button" data-i="importBtn">استيراد</button>
+        </div>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <p class="note" data-i="dataNote"></p>
+        <p class="note msgline" id="dataMsg" role="status" aria-live="polite"></p>
+      </section>
+
       <div id="installBox">
         <button class="primary" id="installBtn" type="button" data-i="installBtn" hidden>ثبّت التطبيق على هاتفك</button>
         <p id="installHelp" data-ih="installHelp">للتثبيت: افتح قائمة Chrome <b>⋮</b> ثم اختر «إضافة إلى الشاشة الرئيسية» ثم «تثبيت».</p>
@@ -150,6 +178,68 @@
       <button class="ghost" id="closeSheet" type="button" data-i="close">إغلاق</button>
     </div>
   </div>
+
+  <div id="stats" class="overlay" hidden>
+    <div class="card">
+      <h2 data-i="stats">الإحصائيات</h2>
+      <div id="statsBody"></div>
+      <button class="primary" id="closeStats" type="button" data-i="close">إغلاق</button>
+    </div>
+  </div>
+
+  <div id="occ" class="overlay" hidden>
+    <div class="card">
+      <h2 data-i="occTitle">مناسبات وأحوال</h2>
+      <p class="note" data-i="occHint"></p>
+      <div id="occList"></div>
+      <button class="primary" id="closeOcc" type="button" data-i="close">إغلاق</button>
+    </div>
+  </div>
+
+  <div id="cedit" class="overlay" hidden>
+    <div class="card form">
+      <h2 id="ceTitle"></h2>
+      <div id="ceTexts">
+        <label class="fld ar"><span data-i="fArText">النص بالعربية</span><textarea id="ceAr" rows="3" maxlength="600" dir="rtl" lang="ar" spellcheck="false"></textarea></label>
+        <label class="fld en"><span data-i="fEnText">النص بالإنجليزية</span><textarea id="ceEn" rows="3" maxlength="600" dir="ltr" lang="en"></textarea></label>
+      </div>
+      <label class="fld"><span data-i="fTr">النطق</span><input id="ceTr" maxlength="200" dir="auto" autocomplete="off"></label>
+      <label class="fld"><span data-i="fMean">المعنى</span><input id="ceMean" maxlength="300" dir="auto" autocomplete="off"></label>
+      <p class="note" data-i="fTrNote"></p>
+      <div class="fld">
+        <span data-i="fTarget">العدد المطلوب</span>
+        <div class="tgt"><button type="button" id="ceMinus" aria-label="-">&minus;</button><input id="ceN" type="number" inputmode="numeric" min="1" max="100000" step="1" value="33" dir="ltr"><button type="button" id="cePlus" aria-label="+">+</button></div>
+        <label class="row"><span data-i="fOpen">مفتوح بلا حدّ</span><input type="checkbox" id="ceOpen"></label>
+      </div>
+      <p class="note err" id="ceErr" role="alert" hidden></p>
+      <button class="primary" id="ceSave" type="button" data-i="save">حفظ</button>
+      <div class="two">
+        <button class="ghost" id="ceCancel" type="button" data-i="cancel">إلغاء</button>
+        <button class="ghost danger" id="ceDel" type="button" data-i="del" hidden>حذف</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="impc" class="overlay" hidden>
+    <div class="card">
+      <h2 data-i="impTitle">استعادة النسخة الاحتياطية؟</h2>
+      <ul id="impSum"></ul>
+      <p class="note" data-i="impWarn"></p>
+      <button class="primary" id="impYes" type="button" data-i="restore">استعادة</button>
+      <button class="ghost" id="impNo" type="button" data-i="cancel">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<div id="veil" hidden>
+  <div id="vname"></div>
+  <div id="vcount" dir="ltr">0</div>
+  <div id="vof" dir="ltr"></div>
+  <p id="vtip" data-i="lockTip"></p>
+  <button id="unlockBtn" type="button" aria-label="Unlock">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="trk" cx="50" cy="50" r="44"/><circle class="fill" cx="50" cy="50" r="44" transform="rotate(-90 50 50)"/><rect x="33" y="48" width="34" height="26" rx="6"/><path d="M39 48V40a11 11 0 0122 0v8"/></svg>
+    <span data-i="holdUnlock">اضغط مطولاً</span>
+  </button>
 </div>
 
 <canvas id="fx" aria-hidden="true"></canvas>
@@ -157,6 +247,7 @@
 <script src="i18n.js" defer></script>
 <script src="data.js" defer></script>
 <script src="data-en.js" defer></script>
+<script src="occasions.js" defer></script>
 <script src="voice.js" defer></script>
 <script src="app.js" defer></script>
 </body>
