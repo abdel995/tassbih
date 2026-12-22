@@ -8,8 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
 import android.widget.RemoteViews;
 
 import org.json.JSONException;
@@ -77,13 +75,7 @@ public class NoorWidgetProvider extends AppWidgetProvider {
     }
 
     private static void buzz(Context ctx) {
-        try {
-            Vibrator vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
-            if (vib == null || !vib.hasVibrator()) return;
-            if (Build.VERSION.SDK_INT >= 26) vib.vibrate(VibrationEffect.createOneShot(15, VibrationEffect.DEFAULT_AMPLITUDE));
-            else vib.vibrate(15);
-        } catch (Exception ignored) {
-        }
+        NoorHaptic.play(ctx, "tick");
     }
 
     @Override

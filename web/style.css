@@ -304,4 +304,91 @@ html.hc .row input[type=checkbox]::after{background:#fff}
 html.hc .row input[type=checkbox]:checked::after{background:var(--accent)}
 html.hc #micBtn[aria-pressed=true],html.hc #lockBtn.on{background:var(--accent);color:#120600}
 html.hc .icon,html.hc .act{background:#000}
+
+/* ---------- المرحلة الثالثة: الهدوء، الأسود النقي، القوائم، الخريطة الحرارية، الزخرفة ---------- */
+@media (max-width:380px){.icon{width:36px;height:36px}header{gap:6px}.icon svg{width:20px;height:20px}}
+#zenBtn[aria-pressed=true]{color:#fff;border-color:rgba(255,160,100,.8)}
+#zenOut{position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 8px);inset-inline-end:max(12px,env(safe-area-inset-right,0px));width:44px;height:44px;display:grid;place-items:center;border-radius:50%;opacity:.26;color:var(--ink);transition:opacity .3s}
+#zenOut:hover,#zenOut:focus-visible,#zenOut:active{opacity:.9}
+#zenOut[hidden]{display:none}
+html.zen header,html.zen #modes,html.zen #chainBar,html.zen #prog,html.zen #sub,html.zen #sep,html.zen #latin,html.zen #en,html.zen #meta,html.zen #hint,html.zen #readout{display:none}
+html.zen footer{visibility:hidden}
+html.zen #app{padding-top:max(8px,env(safe-area-inset-top,0px))}
+
+/* أسود نقي لشاشات AMOLED: خلفية #000 ونص وحبّات هادئة */
+html.oled,html.oled body{background:#000;--night:#000}
+html.oled #ringBox svg.rg circle:first-child{fill:rgba(0,0,0,.85)}
+html.oled #dhikr,html.oled .reader #dhikr{color:#e8edf1;text-shadow:none}
+html.oled #num{color:#e8edf1;text-shadow:none}
+html.oled .icon,html.oled .act{background:#000}
+html.oled .overlay{background:#000}
+html.oled .card{background:#05070b;box-shadow:none}
+html.oled #sep i{box-shadow:none}
+html.oled #ringBox .arc{stroke:#c9d3da}
+html.oled #geo{opacity:.14}
+
+/* الزخرفة الهندسية خلف الحلقة */
+#ringBox #geo{position:absolute;left:50%;top:50%;width:215%;height:215%;transform:translate(-50%,-50%);pointer-events:none;overflow:visible;opacity:.2}
+#ringBox #geo *{fill:none;stroke:#e6eef5;stroke-width:.3;vector-effect:non-scaling-stroke;stroke-width:.7px;transition:stroke .4s}
+#ringBox #geo.glow *{stroke:#ffb27a}
+#ringBox #geo g{transform-box:view-box;transform-origin:50% 50%;animation:geoSpin 420s linear infinite}
+@keyframes geoSpin{to{transform:rotate(360deg)}}
+#ringBox svg.rg{position:relative}
+
+/* نبض هادئ: وهج بصري بطيء حول الحلقة، بلا صوت */
+html.pace #ringBox::before{content:"";position:absolute;inset:-12%;border-radius:50%;pointer-events:none;background:radial-gradient(circle,transparent 58%,rgba(159,212,222,.3) 70%,transparent 76%);animation:pace 8s ease-in-out infinite}
+@keyframes pace{0%,100%{transform:scale(.9);opacity:.12}50%{transform:scale(1.14);opacity:.85}}
+
+/* شريط القائمة المتسلسلة */
+#chainBar{flex:none;display:flex;align-items:center;gap:6px;border:1px solid rgba(255,160,100,.45);border-radius:12px;background:rgba(255,138,76,.1)}
+#chainBar #cbGo{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;padding:6px 10px;text-align:start;overflow:hidden}
+#chainBar b{flex:none;font-size:.8rem;font-weight:600;color:var(--gold);max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chainBar small{flex:1;min-width:0;font-size:.72rem;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chainBar #cbStop{flex:none;width:34px;height:34px;display:grid;place-items:center;color:var(--dim)}
+#chainBar #cbStop svg{width:16px;height:16px}
+#chainList{display:flex;flex-direction:column;gap:8px;text-align:start}
+.cl{display:flex;align-items:center;gap:6px;padding:10px;border:1px solid var(--edge);border-radius:14px;background:var(--glass)}
+.cl>span{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.cl b{font-weight:600;font-size:.95rem}
+.cl small{color:var(--dim);font-size:.72rem;line-height:1.5}
+.cl .ghost{flex:none;padding:8px 10px;font-size:.8rem}
+#chainEdit,#chainMain{display:flex;flex-direction:column;gap:12px}
+#chainEdit[hidden],#chainMain[hidden]{display:none}
+#chSteps{display:flex;flex-direction:column;gap:8px}
+.cs{display:flex;gap:6px;align-items:center}
+.cs select{flex:1;min-width:0;font:inherit;font-size:.85rem;color:var(--ink);background:var(--glass);border:1px solid var(--edge);border-radius:10px;padding:8px;min-height:40px}
+.cs select.n{flex:none;width:76px}
+.cs button{flex:none;width:38px;height:38px;border:1px solid var(--edge);border-radius:10px;background:var(--glass)}
+.cs button:disabled{opacity:.3}
+.cs option{color:#000}
+
+/* الخريطة الحرارية الشهرية */
+.hmh{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hmh b{font-weight:600;font-size:.9rem}
+.hmh .mv{width:36px;height:36px;border:1px solid var(--edge);border-radius:50%;background:var(--glass);font-size:1.2rem;line-height:1}
+.hmh .mv:disabled{opacity:.3}
+[dir=rtl] .hmh .mv{transform:scaleX(-1)}
+.hm{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;align-items:center}
+.hm .wd{font-size:.62rem;color:var(--dim);text-align:center}
+.hd{aspect-ratio:1;min-width:0;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.025)}
+.hd.l1{background:radial-gradient(circle,rgba(159,212,222,.55) 0 14%,rgba(159,212,222,.1) 44%,transparent 66%)}
+.hd.l2{background:radial-gradient(circle,rgba(190,232,242,.8) 0 20%,rgba(159,212,222,.2) 52%,transparent 70%)}
+.hd.l3{background:radial-gradient(circle,#fff 0 22%,rgba(190,232,242,.4) 56%,transparent 74%)}
+.hd.l4,.hd.met{background:radial-gradient(circle,#fff 0 20%,rgba(255,214,150,.95) 34%,rgba(255,138,76,.4) 58%,transparent 76%)}
+.hd.now{border-color:var(--accent)}
+.concv{align-self:center;max-width:100%}
+
+/* مواد الحبّات في الإعدادات */
+#beadChips button{display:flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:16px;height:16px;border-radius:50%;flex:none}
+.sw-glass{background:radial-gradient(circle at 35% 30%,#f4ffff,#6ba5b2 70%,#2a5560)}
+.sw-amber{background:radial-gradient(circle at 35% 30%,#fff4c9,#f1b447 45%,#5a2d05)}
+.sw-jade{background:radial-gradient(circle at 35% 30%,#eafff2,#2f8f63 60%,#0d3d29)}
+.sw-oud{background:radial-gradient(circle at 35% 30%,#e9d2ae,#8a5f35 55%,#2a1608)}
+#hijriNow{white-space:pre-line}
+#hAdjChips{margin-top:2px}
+#vibStatus{min-height:1.4em}
+#remRows .row.win input.tm[type=number]{width:84px}
+#pCity{max-width:60%}
+
 @media (prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}

@@ -46,8 +46,15 @@ const defaults = () => ({
   lang: saved ? 'ar' : (/^ar/i.test(navigator.language || '') ? 'ar' : 'en'), // من لم يخزّن لغة (نسخة قديمة) يبقى عربياً
   remMorn: true, tMorn: '09:30', remEve: true, tEve: '18:00', remHour: true, hFrom: 7, hTo: 22, nlang: 'same', asked: false,
   day: dayKey(), today: 0, all: 0,
-  hist: {}, longest: 0, goal: { type: 'taps', taps: 100 }, custom: [], fs: 1, hc: false, vol: false
+  hist: {}, longest: 0, goal: { type: 'taps', taps: 100 }, custom: [], fs: 1, hc: false, vol: false,
+  sky: 'nebula', bead: 'glass', con: true, geo: true, tilt: true, moon: true, pace: false, hAdj: 0,
+  chains: presetChains(), run: null,
+  pray: false, ploc: { k: '', lat: 0, lon: 0 }, pmeth: 'mwl', hanafi: false, pref: 'fajr', poff: 10
 });
+function presetChains() { // قائمتان جاهزتان: الصباح والمساء
+  const tail = () => [{ m: 'istighfar' }, { m: 'salawat', n: 100 }];
+  return [{ id: 'morning', pre: 'morning', name: '', steps: [{ m: 'sabah' }, ...tail()] }, { id: 'evening', pre: 'evening', name: '', steps: [{ m: 'masa' }, ...tail()] }];
+}
 const S = defaults();
 if (saved) Object.assign(S, saved, {
   counts: { ...S.counts, ...saved.counts }, rounds: { ...S.rounds, ...saved.rounds }, col: { ...S.col, ...saved.col }, colDay: saved.colDay || saved.day,
@@ -56,10 +63,18 @@ if (saved) Object.assign(S, saved, {
 });
 const cu = (m = S.mode) => S.custom.find(c => 'c_' + c.id === m);
 const modeOk = m => m in COLS || BUILTIN.includes(m) || (isCustom(m) && !!cu(m));
+const chainModeOk = m => typeof m === 'string' && (m in COLS ? m !== 'sunnah' : BUILTIN.includes(m) || (isCustom(m) && !!cu(m) && cu(m).n > 0));
 function ensure() { // عدّادات الأوراد الجديدة والأذكار الخاصة تُنشأ عند الحاجة
   for (const m in COLS) { if (!S.col[m]) S.col[m] = { i: 0, c: {} }; if (typeof S.rounds[m] !== 'number') S.rounds[m] = 0; }
   S.custom.forEach(c => { const m = 'c_' + c.id; if (typeof S.counts[m] !== 'number') S.counts[m] = 0; if (typeof S.rounds[m] !== 'number') S.rounds[m] = 0; });
   if (!modeOk(S.mode)) S.mode = 'tasbih';
+  if (!Array.isArray(S.chains)) S.chains = presetChains();
+  S.chains = S.chains.filter(c => c && typeof c.id === 'string' && Array.isArray(c.steps)).slice(0, 12);
+  S.chains.forEach(c => { c.steps = c.steps.filter(st => st && chainModeOk(st.m)).slice(0, 8); });
+  S.chains = S.chains.filter(c => c.steps.length);
+  const rc = S.run && S.chains.find(c => c.id === S.run.id);
+  if (!rc || !(S.run.i >= 0 && S.run.i < rc.steps.length)) S.run = null;
+  if (!S.ploc || typeof S.ploc !== 'object') S.ploc = { k: '', lat: 0, lon: 0 };
 }
 ensure();
 let locked = false; // قفل العدّ: لا يُحفظ بين الجلسات
@@ -68,6 +83,7 @@ let saveT = 0;
 const saveNow = () => { clearTimeout(saveT); saveT = 0; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const save = () => { if (!saveT) saveT = setTimeout(saveNow, 400); };
 addEventListener('pagehide', saveNow);
+addEventListener('freeze', saveNow); // الصفحة تُجمَّد عند مكالمة أو تبديل التطبيق: نحفظ العدّ فوراً
 const rollDay = () => {
   if (S.day !== dayKey()) { S.day = dayKey(); S.today = 0; }
   if (S.colDay !== dayKey()) { S.colDay = dayKey(); S.col.sabah = { i: 0, c: {} }; S.col.masa = { i: 0, c: {} }; }
@@ -237,8 +253,9 @@ const sfx = {
 function sparkle(start, k) {
   for (let i = 0; i < k; i++) noise({ at: start + Math.random() * k * .028, from: 3500 + Math.random() * 6000, q: 18, peak: .12 + Math.random() * .2, decay: .035 });
 }
-let quiet = false, lastBuzz = null; // عند العدّ بأزرار الصوت يهتز الجهاز من الجانب الأصلي
-const buzz = p => { if (!S.vibe) return; if (quiet) { lastBuzz = p; return; } if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} };
+// الاهتزاز: مسار أصلي في الأندرويد (VibratorManager / VibrationEffect) وnavigator.vibrate في المتصفح. S.vibe يُفحص قبل كل نبضة
+const HP = window.NoorHaptics ? window.NoorHaptics({ enabled: () => !!S.vibe, native: () => NN }) : { fire() {}, test: async () => ({ via: 'unsupported' }) };
+const buzz = k => HP.fire(k);
 
 /* ---------- الرسوم ---------- */
 // تُرسم الطبقات الثقيلة (السديم، الكواكب، الشمس، الحبّات) مرة واحدة في صور صغيرة ثم تُنسخ كل إطار،
@@ -271,6 +288,19 @@ TINT.custom = [[58, 80, 138], [150, 88, 158]];
 let tintMode = 'tasbih', nebMode = '', nebA = null, nebB = null, nebT = 1;
 const nebCache = new Map(), planetCache = new Map();
 let sunSpr = null, glowSpr = null, starGlow = null, beadSpr = null, beadGlowSpr = null, orbGlowSpr = null;
+let skyForce = true, shimmer = 0, shoot = null, pulses = [], nebDur = 450, skyPhase = 'night';
+let conN = 0, conPulse = 0, conSpr = null, conKey = '', moonShow = false, moonSpr = null;
+const par = { x: 0, y: 0 }, tgt = { x: 0, y: 0 };
+let parMoving = false, tiltOn = false, beadStr = 'rgba(200,225,235,.38)', beadA = 1;
+const NT = window.NoorTime;
+// ألوان السماء حسب الوقت: فجر (نيلي وذهب هادئ)، نهار (أزرق سماوي عميق)، مغرب (بنفسجي وأفق كهرماني)، ليل (كحلي عميق)
+const PHASES = {
+  dawn: { base: '#080b24', tint: [[62, 66, 152], [236, 184, 96]], star: .8 },
+  day: { base: '#061431', tint: [[26, 90, 170], [88, 148, 214]], star: .5 },
+  dusk: { base: '#12081f', tint: [[92, 48, 130], [240, 144, 58]], star: .85 },
+  night: { base: '#03050d', tint: [[22, 42, 104], [40, 76, 138]], star: 1.2 }
+};
+const skyKey = () => S.sky === 'black' ? 'black' : S.sky === 'auto' ? 'auto:' + skyPhase : tintMode;
 
 function fit(cv, ctx, w, h, cap) {
   const d = dpr(cap);
@@ -286,12 +316,12 @@ function resize() {
   if (w && h && (w !== W || h !== H)) {
     W = w; H = h;
     SD = fit(sky, sx, W, H, 1.5); fit(fx, fxx, W, H, 1.5);
-    makeStars(); nebCache.clear(); planetCache.clear(); nebMode = ''; sunSpr = null; beadsDirty = true;
+    makeStars(); nebCache.clear(); planetCache.clear(); nebMode = ''; sunSpr = null; beadsDirty = true; conSpr = null; skyForce = true;
   }
   const g = $('sunGap').getBoundingClientRect();
   sunY = g.height > 10 ? g.top + g.height / 2 : document.querySelector('footer').getBoundingClientRect().top - 34;
   sunY = Math.max(H * .62, Math.min(sunY, H - 70));
-  cenDirty = true;
+  cenDirty = true; skyForce = true;
 }
 function resizeBeads() {
   const w = beads.clientWidth, t = beads.clientHeight;
@@ -319,9 +349,10 @@ function nebulaFor(mode) {
   if (c) return c;
   const k = .5;
   c = sprite(W * k, H * k);
-  const g = c.getContext('2d'), [cool, warm] = TINT[mode], rnd = mulberry(7);
+  const ph = mode.startsWith('auto:') ? PHASES[mode.slice(5)] : null;
+  const g = c.getContext('2d'), [cool, warm] = ph ? ph.tint : TINT[mode], rnd = mulberry(7);
   g.scale(k, k);
-  g.fillStyle = '#04060b'; g.fillRect(0, 0, W, H);
+  g.fillStyle = ph ? ph.base : '#04060b'; g.fillRect(0, 0, W, H);
   const blob = (x, y, r, color, a, kx = 1, ky = 1, rot = 0) => {
     g.save(); g.translate(x, y); g.rotate(rot); g.scale(kx, ky);
     const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
@@ -352,20 +383,39 @@ function radialSprite(r, stops) {
 function buildSprites() {
   glowSpr = radialSprite(64, [[0, 'rgba(255,255,255,1)'], [.25, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']]);
   starGlow = glowSpr;
-  beadGlowSpr = radialSprite(64, [[.2, 'rgba(150,225,240,1)'], [1, 'rgba(150,225,240,0)']]);
-  orbGlowSpr = radialSprite(64, [[.15, 'rgba(255,125,50,1)'], [1, 'rgba(255,125,50,0)']]);
+}
+// مواد الحبّات: تدرجات خفيفة تُرسم مرة واحدة في صور صغيرة ثم تُنسخ
+const BEADS = {
+  glass: { t: ['#f4ffff', '#b9e4ec', '#6ba5b2', '#2a5560'], o: ['#fff1de', '#ffa762', '#e4571d', '#74280c'], glow: [150, 225, 240], og: [255, 125, 50], str: 'rgba(200,225,235,.38)', hl: .55, deco: '' },
+  amber: { t: ['#fff4c9', '#f1b447', '#b36a12', '#5a2d05'], o: ['#ffe3e0', '#f06a5a', '#a82a1f', '#4a0f0a'], glow: [255, 190, 90], og: [255, 110, 80], str: 'rgba(235,205,150,.42)', hl: .45, deco: 'bands' },
+  jade: { t: ['#eafff2', '#7fd6a2', '#2f8f63', '#0d3d29'], o: ['#fff4d0', '#f6c85a', '#b77d12', '#5a3a05'], glow: [120, 230, 170], og: [255, 205, 90], str: 'rgba(190,230,210,.4)', hl: .4, deco: 'veins' },
+  oud: { t: ['#e9d2ae', '#a77a4a', '#5e3d22', '#2a1608'], o: ['#fff0cc', '#e8b95a', '#9a6a1a', '#4a2c06'], glow: [230, 180, 110], og: [255, 210, 120], str: 'rgba(214,190,150,.44)', hl: .22, deco: 'grain' }
+};
+const DECO = {
+  bands(g, R) { for (let i = 1; i <= 5; i++) { g.strokeStyle = i % 2 ? 'rgba(255,240,200,.16)' : 'rgba(80,30,0,.2)'; g.lineWidth = R * .07; g.beginPath(); g.ellipse(R * 1.02, R * .98, R * (.22 + i * .15), R * (.18 + i * .13), -.5, 0, TAU); g.stroke(); } },
+  veins(g, R) { g.lineCap = 'round'; g.strokeStyle = 'rgba(235,255,240,.28)'; g.lineWidth = R * .05; g.beginPath(); g.moveTo(R * .1, R * 1.1); g.bezierCurveTo(R * .6, R * .5, R * 1.1, R * 1.5, R * 1.9, R * .7); g.stroke(); g.strokeStyle = 'rgba(0,50,30,.28)'; g.lineWidth = R * .04; g.beginPath(); g.moveTo(R * .2, R * 1.5); g.bezierCurveTo(R * .7, R * 1, R * 1.2, R * 1.8, R * 1.8, R * 1.25); g.stroke(); },
+  grain(g, R) { for (let i = 0; i < 9; i++) { const y = R * (.2 + i * .2); g.strokeStyle = i % 2 ? 'rgba(30,14,4,.3)' : 'rgba(240,210,160,.13)'; g.lineWidth = R * .045; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(R * .6, y - R * .12, R * 1.3, y + R * .14, R * 2, y - R * .04); g.stroke(); } }
+};
+let beadBuilt = '';
+function buildBeadSprites() {
+  const M = BEADS[S.bead] || BEADS.glass, rg = c => `${c[0]},${c[1]},${c[2]}`;
+  beadBuilt = S.bead;
+  beadGlowSpr = radialSprite(64, [[.2, `rgba(${rg(M.glow)},1)`], [1, `rgba(${rg(M.glow)},0)`]]);
+  orbGlowSpr = radialSprite(64, [[.15, `rgba(${rg(M.og)},1)`], [1, `rgba(${rg(M.og)},0)`]]);
   const R = 40;
-  const mk = st => {
+  const mk = (st, deco) => {
     const c = sprite(R * 2, R * 2), g = c.getContext('2d');
     const gr = g.createRadialGradient(R - R * .36, R - R * .42, R * .06, R, R, R);
     gr.addColorStop(0, st[0]); gr.addColorStop(.28, st[1]); gr.addColorStop(.7, st[2]); gr.addColorStop(1, st[3]);
     g.fillStyle = gr; g.beginPath(); g.arc(R, R, R, 0, TAU); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.ellipse(R - R * .34, R - R * .4, R * .2, R * .12, -.6, 0, TAU); g.fill();
+    if (deco) { g.save(); g.beginPath(); g.arc(R, R, R, 0, TAU); g.clip(); deco(g, R); g.restore(); }
+    g.fillStyle = `rgba(255,255,255,${M.hl})`; g.beginPath(); g.ellipse(R - R * .34, R - R * .4, R * .2, R * .12, -.6, 0, TAU); g.fill();
     return c;
   };
-  beadSpr = { t: mk(['#f4ffff', '#b9e4ec', '#6ba5b2', '#2a5560']), o: mk(['#fff1de', '#ffa762', '#e4571d', '#74280c']) };
+  beadSpr = { t: mk(M.t, DECO[M.deco]), o: mk(M.o, null) };
+  beadStr = M.str; beadsDirty = true;
 }
-buildSprites();
+buildSprites(); buildBeadSprites();
 
 /* المجموعة الشمسية في أسفل الشاشة */
 const PLANETS = [
@@ -426,9 +476,10 @@ function sunSprites(k) {
 }
 const ORBIT_STROKE = [0, 1, 2, 3, 4, 5].map(i => col(.05 + (6 - i) * .012));
 function drawSolar(t) {
-  const sxp = W / 2, syp = sunY, k = Math.min(1.25, Math.max(.85, W / 390));
+  const sxp = W / 2 + par.x * .5, syp = sunY + par.y * .35, k = Math.min(1.25, Math.max(.85, W / 390));
+  sx.globalAlpha = S.sky === 'black' ? .42 : 1;
   if (!sunSpr || sunSpr.k !== k) sunSprites(k);
-  const f = 1 + (calm ? 0 : .03 * Math.sin(t * .002)) + energy * .14;
+  const f = 1 + (calm ? 0 : .03 * Math.sin(t * .002)) + energy * .14 + shimmer * (.07 + .05 * Math.sin(t * .02));
   sx.lineWidth = 1;
   for (let i = 0; i < 6; i++) {
     sx.strokeStyle = ORBIT_STROKE[i];
@@ -442,32 +493,127 @@ function drawSolar(t) {
   sx.globalCompositeOperation = 'source-over';
   sx.drawImage(sunSpr.body, sxp - Rb, syp - Rb, Rb * 2, Rb * 2);
   for (const q of pl) if (Math.sin(q.a) > 0) drawPlanet(q, sxp, syp, k);
+  sx.globalAlpha = 1;
 }
 function drawSky(t, dt) {
   if (!W) return;
-  if (nebMode !== tintMode) {
-    nebB = nebA; nebA = nebulaFor(tintMode); nebMode = tintMode;
-    nebT = nebB && !calm ? 0 : 1;
+  const key = skyKey(), black = key === 'black';
+  par.x += (tgt.x - par.x) * .1; par.y += (tgt.y - par.y) * .1;
+  if (black) {
+    if (nebMode !== 'black') { nebMode = 'black'; nebA = nebB = null; nebT = 1; }
+    sx.fillStyle = '#000'; sx.fillRect(0, 0, W, H);
+  } else {
+    if (nebMode !== key) { nebB = nebA; nebA = nebulaFor(key); nebMode = key; nebT = nebB && !calm ? 0 : 1; }
+    const dx = (calm ? 0 : Math.sin(t * .00012) * 7) + par.x * .35, dy = (calm ? 0 : Math.cos(t * .0001) * 5) + par.y * .35;
+    if (nebT < 1) {
+      nebT = Math.min(1, nebT + dt / nebDur);
+      sx.globalAlpha = 1; sx.drawImage(nebB, -12 + dx, -12 + dy, W + 24, H + 24);
+      sx.globalAlpha = nebT * nebT * (3 - 2 * nebT);
+      sx.drawImage(nebA, -12 + dx, -12 + dy, W + 24, H + 24);
+      sx.globalAlpha = 1;
+      if (nebT >= 1) nebDur = 450;
+    } else sx.drawImage(nebA, -12 + dx, -12 + dy, W + 24, H + 24);
   }
-  const ks = dt / 16.7;
-  const dx = calm ? 0 : Math.sin(t * .00012) * 7, dy = calm ? 0 : Math.cos(t * .0001) * 5;
-  if (nebT < 1) {
-    nebT = Math.min(1, nebT + dt / 450);
-    sx.globalAlpha = 1; sx.drawImage(nebB, -12 + dx, -12 + dy, W + 24, H + 24);
-    sx.globalAlpha = nebT * nebT * (3 - 2 * nebT);
-    sx.drawImage(nebA, -12 + dx, -12 + dy, W + 24, H + 24);
-    sx.globalAlpha = 1;
-  } else sx.drawImage(nebA, -12 + dx, -12 + dy, W + 24, H + 24);
+  const ks = dt / 16.7, sk = black ? .5 : key.startsWith('auto:') ? PHASES[skyPhase].star : 1;
   sx.fillStyle = '#fff';
-  const sp = 1 + energy * 6, move = !calm && energy > 0;
+  const sp = 1 + energy * 6, move = !calm && energy > 0, crisp = sk > 1 ? 1.25 : 1;
   for (const p of stars) {
     if (move) { p.y -= p.z * (.05 + energy * 1.4) * ks; if (p.y < -4) { p.y = H + 4; p.x = Math.random() * W; } }
-    const a = (.3 + .5 * Math.abs(Math.sin(t * .001 + p.p))) * p.z;
-    if (p.big) { const s = 8 + p.z * 10; sx.globalAlpha = .3 * a; sx.drawImage(starGlow, p.x - s, p.y - s, s * 2, s * 2); }
-    sx.globalAlpha = a; sx.fillRect(p.x, p.y, p.z * 1.8, p.z * 1.8 * sp);
+    const a = Math.min(1, (.3 + .5 * Math.abs(Math.sin(t * .001 + p.p))) * p.z * sk), x = p.x + par.x * p.z, y = p.y + par.y * p.z * .8;
+    if (p.big) { const s2 = 8 + p.z * 10; sx.globalAlpha = .3 * a; sx.drawImage(starGlow, x - s2, y - s2, s2 * 2, s2 * 2); }
+    sx.globalAlpha = a; sx.fillRect(x, y, p.z * 1.8 * crisp, p.z * 1.8 * sp * crisp);
   }
   sx.globalAlpha = 1;
+  if (S.con) drawConSky(dt);
+  if (moonShow) drawMoon();
   drawSolar(t);
+}
+
+/* الكوكبة اليومية: نجمة لكل 33 تسبيحة، تتصل بخطوط رفيعة فتكتمل نجمة ثمانية (خاتم سليمان) */
+const CON = (() => {
+  const nd = [], ed = [], A = i => (-90 + i * 45) * Math.PI / 180, B = i => (-67.5 + i * 45) * Math.PI / 180;
+  for (let i = 0; i < 8; i++) nd.push([A(i), 1]);
+  for (let i = 0; i < 8; i++) nd.push([B(i), .56]);
+  for (let i = 0; i < 8; i++) nd.push([B(i), .34]);
+  for (let i = 0; i < 8; i++) nd.push([A(i), .17]);
+  nd.push([0, 0]);
+  for (let i = 0; i < 8; i++) ed.push([i, (i + 1) % 8], [i, 8 + i], [8 + i, (i + 1) % 8], [8 + i, 16 + i], [16 + i, 16 + (i + 1) % 8], [24 + i, 16 + i], [24 + i, 16 + (i + 7) % 8], [32, 24 + i]);
+  return { n: nd, e: ed };
+})();
+const conStars = () => { const r = S.hist[dayKey()]; return Math.min(CON.n.length, Math.floor((r ? r.c : 0) / 33)); };
+function conCheck() {
+  const n = conStars();
+  if (n === conN) return;
+  if (n > conN && !calm) conPulse = 1;
+  conN = n; skyForce = true;
+}
+function drawCon(g, cx, cy, R, n, al) {
+  const P = i => [cx + Math.cos(CON.n[i][0]) * CON.n[i][1] * R, cy + Math.sin(CON.n[i][0]) * CON.n[i][1] * R];
+  const full = n >= CON.n.length, rgb = full ? '255,226,170' : '200,226,244';
+  g.lineWidth = .8; g.strokeStyle = `rgba(${rgb},${.36 * al})`; g.beginPath();
+  for (const [a, b] of CON.e) if (a < n && b < n) { const p = P(a), q = P(b); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); }
+  g.stroke();
+  for (let i = 0; i < CON.n.length; i++) {
+    const [x, y] = P(i);
+    if (i < n) {
+      g.globalAlpha = .5 * al; g.drawImage(starGlow, x - 7, y - 7, 14, 14);
+      g.globalAlpha = al; g.fillStyle = full ? '#ffe2aa' : '#f2f8ff'; star8(g, x, y, i < 8 ? 3.4 : 2.5, 0, .45); g.fill();
+    } else { g.globalAlpha = .09 * al; g.fillStyle = '#fff'; g.fillRect(x - .8, y - .8, 1.6, 1.6); }
+  }
+  g.globalAlpha = 1;
+}
+function conSprite() {
+  const R = Math.round(Math.min(W * .17, 64)), key = [R, conN, SD].join();
+  if (conSpr && conKey === key) return conSpr;
+  conKey = key; const n = Math.ceil((R + 12) * 2 * SD);
+  conSpr = sprite(n, n); const g = conSpr.getContext('2d'); g.scale(SD, SD);
+  drawCon(g, R + 12, R + 12, R, conN, 1); conSpr.R = R;
+  return conSpr;
+}
+function drawConSky(dt) {
+  const c = conSprite(), R = c.R, cx = W - R - 20 + par.x * .6, cy = H * .27 + par.y * .5, w = (R + 12) * 2;
+  sx.globalAlpha = .55; sx.drawImage(c, cx - R - 12, cy - R - 12, w, w); sx.globalAlpha = 1;
+  if (conPulse > 0 && conN > 0) {
+    const [a, r] = CON.n[conN - 1];
+    sx.globalAlpha = conPulse * .8; sx.drawImage(starGlow, cx + Math.cos(a) * r * R - 15, cy + Math.sin(a) * r * R - 15, 30, 30); sx.globalAlpha = 1;
+    conPulse = Math.max(0, conPulse - dt / 2600);
+  }
+}
+
+/* هلال رمضان والأيام البيض */
+function moonSprite() {
+  if (moonSpr) return moonSpr;
+  const s = 44, c = sprite(s * 2, s * 2), g = c.getContext('2d');
+  const gr = g.createRadialGradient(s, s, 4, s, s, s); gr.addColorStop(0, 'rgba(255,236,190,.34)'); gr.addColorStop(1, 'rgba(255,236,190,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, s * 2, s * 2);
+  const m = sprite(s * 2, s * 2), q = m.getContext('2d');
+  q.fillStyle = '#ffeec6'; q.beginPath(); q.arc(s, s, 15, 0, TAU); q.fill();
+  q.globalCompositeOperation = 'destination-out'; q.beginPath(); q.arc(s + 8, s - 4, 13, 0, TAU); q.fill();
+  g.drawImage(m, 0, 0);
+  g.fillStyle = 'rgba(255,246,220,.92)'; star8(g, s + 18, s - 13, 3.2, 0, .45); g.fill();
+  moonSpr = c; c.s = s;
+  return c;
+}
+function drawMoon() {
+  const c = moonSprite(), s = c.s, x = W * .17 + par.x * .7, y = H * .2 + par.y * .6;
+  sx.globalAlpha = .92; sx.drawImage(c, x - s, y - s, s * 2, s * 2); sx.globalAlpha = 1;
+}
+const hijriToday = () => NT ? NT.hijri(new Date(), S.hAdj) : null;
+function refreshMoon() {
+  const h = hijriToday(), on = !!(S.moon && h && NT.moonDays(h));
+  if (on !== moonShow) { moonShow = on; skyForce = true; }
+  return h;
+}
+
+/* ميلان الجهاز: حركة خفيفة جداً لطبقات النجوم والمجموعة الشمسية */
+function onTilt(e) {
+  if (e.gamma == null || e.beta == null) return;
+  tgt.x = Math.max(-1, Math.min(1, e.gamma / 35)) * 10; tgt.y = Math.max(-1, Math.min(1, (e.beta - 50) / 35)) * 8;
+}
+function syncTilt() {
+  const want = !!S.tilt && !calm && 'DeviceOrientationEvent' in window;
+  if (want && !tiltOn) { addEventListener('deviceorientation', onTilt, { passive: true }); tiltOn = true; }
+  else if (!want && tiltOn) { removeEventListener('deviceorientation', onTilt); tiltOn = false; tgt.x = tgt.y = 0; skyForce = true; }
 }
 
 /* خيط الحبّات: الحبّة الحالية في الوسط، والخيط ينزلق عند كل تسبيحة */
@@ -485,7 +631,7 @@ function drawBeads(k) {
   const bd = dpr(2); bx.setTransform(bd, 0, 0, bd, 0, PAD * bd); bx.clearRect(0, -PAD, BW, BT);
   const sp = beadSp, half = BW / 2, rc = sp * .58, yc = beadYc, sag = beadSag;
   const yy = dx => yc - sag * Math.pow(Math.min(Math.abs(dx) / half, 1.6), 1.7);
-  bx.strokeStyle = 'rgba(200,225,235,.38)'; bx.lineWidth = 1.2; bx.beginPath();
+  bx.strokeStyle = beadStr; bx.lineWidth = 1.2; bx.beginPath();
   for (let x = -8; x <= BW + 8; x += 8) { const y = yy(x - half); x === -8 ? bx.moveTo(x, y) : bx.lineTo(x, y); }
   bx.stroke();
   const hr = rc * 2.6;
@@ -507,8 +653,9 @@ function drawBeads(k) {
     if (b.o) { const s = b.r * 3.4; bx.globalAlpha = .5; bx.drawImage(orbGlowSpr, b.x - s, b.y - s, s * 2, s * 2); }
     else if (b.g > .05) { const s = b.r * 2.4; bx.globalAlpha = .28 * b.g; bx.drawImage(beadGlowSpr, b.x - s, b.y - s, s * 2, s * 2); }
   }
-  bx.globalAlpha = 1;
+  bx.globalAlpha = beadA;
   for (const b of bs) bx.drawImage(b.o ? beadSpr.o : beadSpr.t, b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+  bx.globalAlpha = 1;
 }
 
 function burst(x, y, count, speed, color) {
@@ -522,7 +669,7 @@ function burst(x, y, count, speed, color) {
 const wave = (x, y, max, color, delay = 0) => { if (!calm) waves.push({ x, y, r: 10, max, life: 1, c: color, delay }); };
 let fxDirty = false;
 function drawFx(k) {
-  if (!waves.length && !parts.length) { if (fxDirty) { fxx.clearRect(0, 0, W, H); fxDirty = false; } return; }
+  if (!waves.length && !parts.length && !shoot && !pulses.length) { if (fxDirty) { fxx.clearRect(0, 0, W, H); fxDirty = false; } return; }
   fxDirty = true;
   fxx.clearRect(0, 0, W, H);
   fxx.globalCompositeOperation = 'lighter';
@@ -542,7 +689,58 @@ function drawFx(k) {
     else { fxx.beginPath(); fxx.arc(p.x, p.y, p.r * p.life, 0, TAU); }
     fxx.fill();
   }
+  drawShoot(); drawPulses();
   fxx.globalCompositeOperation = 'source-over';
+}
+// نبضة ضوء تنزلق من موضع اللمس إلى الحبّة التالية ثم إلى مركز الخيط (دون أي تمويه)
+function lightPulse(x, y, cx, cy) {
+  if (calm || !W) return;
+  const sp = beadSp, half = BW / 2;
+  const nx = cx + sp, ny = cy - beadSag * Math.pow(Math.min(sp / half, 1.6), 1.7);
+  if (x == null) { x = cx; y = cy + sp * 2.4; }
+  pulses.push({ x0: x, y0: y, x1: nx, y1: ny, x2: cx, y2: cy, t0: lastT || performance.now() });
+  if (pulses.length > 8) pulses.shift();
+}
+function drawPulses() {
+  pulses = pulses.filter(p => lastT - p.t0 < 520);
+  for (const p of pulses) {
+    const u = Math.max(0, (lastT - p.t0) / 520);
+    let px, py;
+    if (u < .55) { const e = 1 - Math.pow(1 - u / .55, 2); px = p.x0 + (p.x1 - p.x0) * e; py = p.y0 + (p.y1 - p.y0) * e; }
+    else { const e = (u - .55) / .45; px = p.x1 + (p.x2 - p.x1) * e; py = p.y1 + (p.y2 - p.y1) * e; }
+    const s = 15 * (1 - u * .35);
+    fxx.globalAlpha = Math.min(1, u * 8) * (1 - u * u) * .9;
+    fxx.drawImage(beadGlowSpr, px - s, py - s, s * 2, s * 2);
+    fxx.drawImage(glowSpr, px - 4, py - 4, 8, 8);
+  }
+  fxx.globalAlpha = 1;
+}
+// نجمة عابرة هادئة عند الإنجازات الكبرى، مع لمعان خفيف في المجموعة الشمسية
+function shootingStar() {
+  if (calm || !W) return;
+  const x0 = W * (.5 + Math.random() * .45), y0 = H * (.05 + Math.random() * .1), L = W * .8;
+  shoot = { x0, y0, x1: x0 - L, y1: y0 + L * .38, t0: lastT || performance.now(), dur: 1600 };
+  shimmer = 1; skyForce = true;
+}
+function drawShoot() {
+  if (!shoot) return;
+  const u = (lastT - shoot.t0) / shoot.dur;
+  if (u >= 1) { shoot = null; return; }
+  const e = 1 - Math.pow(1 - Math.max(0, u), 1.8), dx = shoot.x1 - shoot.x0, dy = shoot.y1 - shoot.y0, d = Math.hypot(dx, dy);
+  const hx = shoot.x0 + dx * e, hy = shoot.y0 + dy * e, tail = 110 * Math.sin(Math.PI * Math.min(1, u)) + 12;
+  const tx = hx - dx / d * tail, ty = hy - dy / d * tail, gr = fxx.createLinearGradient(tx, ty, hx, hy);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,245,225,.95)');
+  fxx.globalAlpha = Math.sin(Math.PI * Math.min(1, u)); fxx.strokeStyle = gr; fxx.lineWidth = 1.6; fxx.lineCap = 'round';
+  fxx.beginPath(); fxx.moveTo(tx, ty); fxx.lineTo(hx, hy); fxx.stroke();
+  fxx.drawImage(glowSpr, hx - 8, hy - 8, 16, 16);
+  fxx.globalAlpha = 1;
+}
+let geoT0 = 0;
+function geoGlow() { // وهج هادئ للزخرفة الهندسية عند الإنجاز
+  const el = $('geo');
+  if (!S.geo || calm || !el.animate) return;
+  anim(el, [{ opacity: .2 }, { opacity: 1, offset: .25 }, { opacity: .2 }], { duration: 1700, easing: 'ease-out' });
+  el.classList.add('glow'); clearTimeout(geoT0); geoT0 = setTimeout(() => el.classList.remove('glow'), 1700);
 }
 let lastT = 0, skyAcc = 99;
 function frame(t) {
@@ -553,7 +751,12 @@ function frame(t) {
   flash *= Math.pow(.88, k); if (flash < .004) flash = 0;
   skyAcc += dt;
   // السماء خلفية ناعمة: 30 إطاراً في الثانية تكفي، فيبقى الأداء كله للحبّات والتأثيرات
-  if (skyAcc >= 30) { drawSky(t, Math.min(skyAcc, 100)); skyAcc = 0; }
+  shimmer *= Math.pow(.985, k); if (shimmer < .01) shimmer = 0;
+  parMoving = tiltOn && Math.abs(tgt.x - par.x) + Math.abs(tgt.y - par.y) > .05;
+  // سماء ساكنة (أسود نقي أو تقليل الحركة): لا نعيد الرسم إلا عند حدوث شيء
+  const still = calm || S.sky === 'black';
+  if (skyAcc >= 30 && (!still || skyForce || energy > 0 || shimmer > 0 || parMoving || nebT < 1 || conPulse > 0)) { drawSky(t, Math.min(skyAcc, 100)); skyAcc = 0; skyForce = false; }
+  else if (still && skyAcc > 33) skyAcc = 33;
   drawBeads(k); drawFx(k);
 }
 
@@ -578,7 +781,7 @@ const fade = () => { const w = E.words; w.classList.toggle('more', rdr() && w.sc
 const anim = (el, kf, o) => (calm || !el.animate) ? null : el.animate(kf, o);
 let enterAnim = null;
 const A = {
-  enter: el => { enterAnim = anim(el, [{ opacity: 0, transform: 'scale(1.12)', filter: 'blur(10px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 650, easing: 'cubic-bezier(.2,.8,.2,1)' }); },
+  enter: el => { enterAnim = anim(el, [{ opacity: 0, transform: 'scale(1.12)' }, { opacity: 1, transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.2,.8,.2,1)' }); },
   beat: el => { if (enterAnim && enterAnim.playState === 'running') return; anim(el, [{ transform: 'scale(1)' }, { transform: 'scale(1.035)', offset: .3 }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' }); },
   pop: el => anim(el, [{ transform: 'scale(.78)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,1.6,.4,1)' })
 };
@@ -605,6 +808,7 @@ function render() {
   cur = v; beadsDirty = true;
   E.app.classList.toggle('reader', reader);
   tintMode = TINT[S.mode] ? S.mode : 'custom';
+  if (skyKey() !== nebMode) skyForce = true;
   if (S.mode !== lastMode) { lastMode = S.mode; cenDirty = true; syncModes(true); } else syncModes();
   const key = lang + (v.key || '') + v.text + (v.latin || '') + (v.en || '');
   if (key !== lastKey) {
@@ -641,7 +845,7 @@ function render() {
   E.undoBtn.disabled = c === 0;
   E.hint.style.visibility = c > 2 ? 'hidden' : 'visible';
   renderSub(v, c);
-  renderVeil(); syncWidget();
+  renderVeil(); renderChain(); conCheck(); syncWidget();
 }
 
 let subSig = '';
@@ -738,19 +942,25 @@ function count(x, y) {
   burst(cx, cy, 12, 4, TEAL);
   if (x != null) burst(x, y, 5, 3, TEAL);
   wave(cx, cy, 70, TEAL);
-  sfx.tap(); buzz(18);
+  lightPulse(x, y, cx, cy);
+  sfx.tap();
+  // نبضة واحدة لكل عدّة: خفيفة، أو مزدوجة عند حبّة 33، أو أطول عند إتمام مرحلة أو ذكر
+  const mile = c % 33 === 0 && !itemEnd && !phaseEnd;
+  buzz(finished ? 'done' : (itemEnd || phaseEnd) ? 'long' : (lap || mile) ? 'double' : 'tick');
+  if (finished || itemEnd || phaseEnd || lap || mile) geoGlow();
+  if ((c % 100 === 0 && (!t || t >= 100)) || (finished && (S.mode === 'sabah' || S.mode === 'masa'))) shootingStar();
 
   if (finished) {
-    sfx.done(); buzz([80, 60, 80, 60, 220]);
+    sfx.done();
     energy = 1.6; celebrate();
-    later(1700, () => { hold = null; render(); checkDone(true); });
+    later(1700, () => { hold = null; render(); if (chainStep()) chainNext(); else checkDone(true); });
   } else if (itemEnd) { // اكتمل ذكر من الورد: انتقل إلى التالي
-    sfx.item(); buzz([40, 50, 70]);
+    sfx.item();
     energy = 1; wave(cx, cy, RR(), ORG); burst(cx, cy, 50, 7, ORG);
     const next = nextOpen(S.mode, pos());
     later(1100, () => goTo(next), true);
   } else if (phaseEnd || lap) {
-    sfx.phase(); buzz([50, 60, 90]);
+    sfx.phase();
     energy = 1;
     wave(cx, cy, RR() * 1.3, ORG); wave(cx, cy, RR(), TEAL, 8);
     burst(cx, cy, 70, 8, ORG);
@@ -763,14 +973,14 @@ function celebrate() {
   burst(cx, cy, 150, 12, ORG);
   for (let i = 1; i <= 7; i++) setTimeout(() => burst(Math.random() * W, Math.random() * H * .6, 40, 6, i % 2 ? ORG : TEAL), 350 + i * 260);
 }
-function showDone() {
+function showDone(info) {
   if (!$('done').hidden) return;
   const t = target();
   $('closeDone').hidden = !isCol();
   $('againBtn').textContent = isCol() ? T('startOver') : T('again');
-  $('doneInfo').textContent = isCol() ? (seqOf(S.mode) ? T('doneCol', colName(S.mode)) : T('doneItem', item().title, t))
+  $('doneInfo').textContent = info ? info : isCol() ? (seqOf(S.mode) ? T('doneCol', colName(S.mode)) : T('doneItem', item().title, t))
     : isCustom() ? T('doneCustom', pillName(cu()), t) : S.mode === 'tasbih' ? T('doneTasbih') : S.mode === 'istighfar' ? T('doneIst') : T('doneSal', t);
-  $('doneExtra').innerHTML = S.mode === 'tasbih'
+  $('doneExtra').innerHTML = !info && S.mode === 'tasbih'
     ? `<small>${T('tahlilLbl')}</small>` + (lang === 'en' ? `<p class="tl">${TAHLIL.latin}</p><small>${TAHLIL.en}</small>` : `<p>${TAHLIL.ar}</p>`) : '';
   $('done').hidden = false;
   const b = $('againBtn');
@@ -814,6 +1024,7 @@ $('modes').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.act === 'occ') { renderOcc(); $('occ').hidden = false; sfx.click(); return; }
+  if (b.dataset.act === 'chain') { openChains(); sfx.click(); return; }
   if (b.dataset.act === 'addc') { openEditor(null); sfx.click(); return; }
   switchMode(b.dataset.mode);
 });
@@ -836,7 +1047,7 @@ E.undoBtn.addEventListener('click', () => {
   const daily = isCol() && seqOf(S.mode);
   if (daily ? (c === t && allDone(S.mode)) : (t ? c === t : c % 33 === 0)) S.rounds[S.mode] = Math.max(0, (S.rounds[S.mode] || 0) - 1);
   put(c - 1); S.today = Math.max(0, S.today - 1); S.all = Math.max(0, S.all - 1); bump(-1);
-  save(); render(); sfx.whoosh(false); buzz(10);
+  save(); render(); sfx.whoosh(false); buzz('tick');
 });
 let armT;
 const disarm = () => { clearTimeout(armT); $('resetBtn').classList.remove('arm'); $('resetBtn').querySelector('span').textContent = T('reset'); };
@@ -919,12 +1130,23 @@ function syncSettings() {
   $('winRow').hidden = !S.remHour;
   document.querySelectorAll('#fsChips button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.fs === S.fs));
   $('hcChk').checked = !!S.hc; $('volChk').checked = !!S.vol;
+  document.querySelectorAll('#skyChips button').forEach(b => b.setAttribute('aria-pressed', b.dataset.sky === S.sky));
+  document.querySelectorAll('#beadChips button').forEach(b => b.setAttribute('aria-pressed', b.dataset.bead === S.bead));
+  $('fxCon').checked = !!S.con; $('fxGeo').checked = !!S.geo; $('fxTilt').checked = !!S.tilt; $('fxMoon').checked = !!S.moon; $('fxPace').checked = !!S.pace;
+  $('tiltRow').hidden = calm || !('DeviceOrientationEvent' in window);
+  $('paceRow').hidden = $('paceNote').hidden = calm;
+  $('hijriBox').hidden = !S.moon;
+  const hb = $('hAdjChips');
+  if (!hb._b) { hb._b = 1; hb.innerHTML = [-2, -1, 0, 1, 2].map(n => `<button type="button" data-adj="${n}">${n > 0 ? '+' + n : n}</button>`).join(''); }
+  hb.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.adj === S.hAdj));
+  const hj = hijriToday(); $('hijriNow').textContent = hj ? T('hijriNow', hj.d, T('hmonths')[hj.m - 1], hj.y) + '\n' + T('hijriNote') : '';
+  renderPray();
 }
 $('soundBtn').addEventListener('click', () => { S.sound = !S.sound; save(); syncSettings(); sfx.tap(); });
 $('settingsBtn').addEventListener('click', () => { $('sheet').hidden = false; sfx.whoosh(true); refreshExact(); });
 $('closeSheet').addEventListener('click', () => { $('sheet').hidden = true; sfx.whoosh(false); });
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('sheet').hidden = true; });
-addEventListener('keydown', e => { if (e.key === 'Escape' && !locked) ['sheet', 'list', 'occ', 'stats', 'cedit', 'impc'].forEach(id => { $(id).hidden = true; }); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !locked) { ['sheet', 'list', 'occ', 'stats', 'cedit', 'impc', 'chain'].forEach(id => { $(id).hidden = true; }); if (zen) setZen(false); } });
 $('soundTypes').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   S.soundType = b.dataset.s; S.sound = true; save(); syncSettings(); sfx.tap();
@@ -932,7 +1154,13 @@ $('soundTypes').addEventListener('click', e => {
 $('langChips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setLang(b.dataset.lang); });
 $('nlChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.nlang = b.dataset.nl; save(); syncSettings(); rescheduleSoon(); sfx.click(); });
 $('soundChk').addEventListener('change', e => { S.sound = e.target.checked; save(); syncSettings(); sfx.tap(); });
-$('vibeChk').addEventListener('change', e => { S.vibe = e.target.checked; save(); buzz(40); });
+$('vibeChk').addEventListener('change', e => { S.vibe = e.target.checked; saveNow(); if (S.vibe) buzz('double'); });
+$('vibTest').addEventListener('click', async () => {
+  const r = await HP.test(), st = $('vibStatus');
+  const k = r.via === 'off' ? 'vibOff' : r.via === 'unsupported' ? 'vibUnsupported' : r.via === 'native' ? (r.has === false ? 'vibNoMotor' : r.ok ? 'vibSentNative' : 'vibFail') : (r.ok ? 'vibSentWeb' : 'vibBlocked');
+  st.textContent = T(k) + (k === 'vibSentNative' || k === 'vibSentWeb' ? ' ' + T('vibHelp') : '');
+  st.classList.toggle('bad', k !== 'vibSentNative' && k !== 'vibSentWeb');
+});
 $('wakeChk').addEventListener('change', e => { S.wake = e.target.checked; save(); wakeLock(); });
 const remInput = (id, key, kind) => $(id).addEventListener('change', e => {
   S[key] = kind === 'bool' ? e.target.checked : kind === 'num' ? +e.target.value : e.target.value || S[key];
@@ -1061,7 +1289,7 @@ async function scheduleReminders(askPerm) {
   try {
     const pend = await LN.getPending();
     if (pend.notifications && pend.notifications.length) await LN.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
-    if (!(S.remMorn || S.remEve || S.remHour)) { st.textContent = T('remNone'); $('exactBtn').hidden = true; return; }
+    if (!(S.remMorn || S.remEve || S.remHour || S.pray)) { st.textContent = T('remNone'); $('exactBtn').hidden = true; return; }
     let p = await LN.checkPermissions();
     if (p.display !== 'granted' && askPerm !== false && p.display !== 'denied') p = await LN.requestPermissions();
     if (p.display !== 'granted') { st.textContent = T('remDenied'); return; }
@@ -1083,6 +1311,19 @@ async function scheduleReminders(askPerm) {
         list.push({ id: 100 + h, title: N.salT, body, largeBody: body, channelId: 'salawat', extra: { mode: 'salawat' }, schedule: { on: { hour: h, minute: 0 }, allowWhileIdle: true } });
         if (h === S.hTo) break;
         h = (h + 1) % 24;
+      }
+    }
+    if (S.pray && NT) { // 30 يوماً قادمة: تُعاد الجدولة كلما فُتح التطبيق
+      const now = Date.now();
+      for (let d = 0; d < 30; d++) {
+        const dt = new Date(); dt.setDate(dt.getDate() + d);
+        const { t } = prayTimesFor(dt);
+        [[S.pref === 'sunrise' ? t.sunrise : t.fajr, N.morningT, N.morningB, 'sabah', 0], [t.asr, N.eveningT, N.eveningB, 'masa', 1]].forEach(([at, title, body, mode, k]) => {
+          if (!at) return;
+          const when = new Date(+at + (S.poff | 0) * 60000);
+          if (+when <= now + 5000) return;
+          list.push({ id: 1000 + d * 10 + k, title, body, largeBody: body, channelId: 'adhkar', extra: { mode }, schedule: { at: when, allowWhileIdle: true } });
+        });
       }
     }
     await LN.schedule({ notifications: list });
@@ -1118,6 +1359,7 @@ function syncModes(force) {
     };
     S.custom.forEach(c => add('cp', d => { d.mode = 'c_' + c.id; }, pillName(c)));
     add('xp', d => { d.act = 'occ'; }, isOcc() ? T('m_' + S.mode) : T('occasions'));
+    add('xp', d => { d.act = 'chain'; }, T('chains'));
     add('xp add', d => { d.act = 'addc'; }, T('addCustom'));
   }
   if (rebuilt || force) {
@@ -1191,6 +1433,149 @@ function renderOcc() {
 $('occList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('occ').hidden = true; switchMode(b.dataset.pack); });
 $('closeOcc').addEventListener('click', () => { $('occ').hidden = true; sfx.whoosh(false); });
 
+/* ---------- قوائم الأذكار المتسلسلة ---------- */
+const chainOf = () => S.run && S.chains.find(c => c.id === S.run.id);
+const chainName = c => c.pre ? T('chain_' + c.pre) : (c.name || T('chainDefault', S.chains.indexOf(c) + 1));
+const stepLabel = st => (isCustom(st.m) ? (cu(st.m) ? pillName(cu(st.m)) : '') : T('m_' + st.m).replace(/<[^>]*>/g, '').trim()) + (st.m === 'salawat' && st.n ? ' ×' + st.n : '');
+function stepDone(st) {
+  const m = st.m;
+  if (m in COLS) return !!COL[m] && allDone(m);
+  const t = m === 'tasbih' ? 99 : m === 'istighfar' ? 100 : m === 'salawat' ? (st.n || S.salTarget) : (cu(m) ? cu(m).n : 0);
+  return !!t && (S.counts[m] || 0) >= t;
+}
+function resetStep(st) { if (st.m in COLS) S.col[st.m] = { i: 0, c: {} }; else S.counts[st.m] = 0; }
+function chainGo(i) {
+  const c = chainOf(); if (!c) return;
+  S.run.i = i;
+  const st = c.steps[i];
+  if (st.m === 'salawat' && st.n) S.salTarget = st.n;
+  if (stepDone(st)) resetStep(st);
+  nebDur = 1700; // انتقال لوني أبطأ بين خطوات القائمة
+  if (S.mode !== st.m) switchMode(st.m);
+  save(); render();
+}
+const chainStep = () => { const c = chainOf(), st = c && c.steps[S.run.i]; return st && st.m === S.mode ? st : null; };
+function chainNext() {
+  const c = chainOf(); if (!c) return;
+  const n = S.run.i + 1;
+  if (n >= c.steps.length) {
+    const nm = chainName(c); S.run = null; save(); render();
+    caption(T('chainDone', nm), 'msg', 4500); showDone(T('chainDoneInfo', nm));
+    return;
+  }
+  chainGo(n);
+}
+function startChain(id) {
+  if (!S.chains.some(c => c.id === id)) return;
+  cancel(); $('chain').hidden = true; S.run = { id, i: 0 };
+  chainGo(0); sfx.whoosh(true);
+}
+function renderChain() {
+  const c = chainOf(), bar = $('chainBar');
+  bar.hidden = !c;
+  if (!c) return;
+  txt($('cbName'), chainName(c)); txt($('cbStep'), T('chainStep', S.run.i + 1, c.steps.length, stepLabel(c.steps[S.run.i])));
+}
+$('cbGo').addEventListener('click', () => { const c = chainOf(); if (c) { switchMode(c.steps[S.run.i].m); sfx.click(); } });
+$('cbStop').addEventListener('click', () => { S.run = null; saveNow(); render(); sfx.whoosh(false); });
+function renderChainList() {
+  const arrow = lang === 'ar' ? ' ← ' : ' → ';
+  $('chainList').innerHTML = S.chains.length ? S.chains.map(c => `<div class="cl"><span><b>${esc(chainName(c))}</b><small>${c.steps.map(x => esc(stepLabel(x))).join(arrow)}</small></span><button type="button" class="ghost" data-run="${esc(c.id)}">${T('chainStart')}</button><button type="button" class="ghost" data-ed="${esc(c.id)}">${T('chainEdit')}</button></div>`).join('') : `<p class="note">${T('chainEmpty')}</p>`;
+  $('chainNew').disabled = S.chains.length >= 12;
+}
+function openChains() { renderChainList(); $('chainMain').hidden = false; $('chainEdit').hidden = true; $('chain').hidden = false; }
+let chE = null, chDelT = 0;
+const chainModes = () => [...BUILTIN, ...Object.keys(COLS).filter(m => m !== 'sunnah'), ...S.custom.filter(c => c.n > 0).map(c => 'c_' + c.id)];
+function renderSteps() {
+  const modes = chainModes();
+  $('chSteps').innerHTML = chE.steps.map((x, j) => `<div class="cs"><select data-j="${j}" data-k="m" aria-label="${j + 1}">${modes.map(m => `<option value="${m}"${m === x.m ? ' selected' : ''}>${esc(stepLabel({ m }))}</option>`).join('')}</select>${x.m === 'salawat' ? `<select data-j="${j}" data-k="n" class="n" dir="ltr">${[10, 33, 100].map(n => `<option value="${n}"${(x.n || 100) === n ? ' selected' : ''}>×${n}</option>`).join('')}</select>` : ''}<button type="button" data-up="${j}" aria-label="${T('moveUp')}"${j === 0 ? ' disabled' : ''}>↑</button><button type="button" data-rm="${j}" aria-label="${T('rmStep')}">✕</button></div>`).join('');
+  $('chAdd').disabled = chE.steps.length >= 8;
+}
+function openChainEdit(id) {
+  const c = id ? S.chains.find(x => x.id === id) : null;
+  chE = { id: c ? c.id : null, steps: c ? c.steps.map(x => ({ ...x })) : [{ m: 'sabah' }] };
+  $('chName').value = c ? chainName(c) : '';
+  clearTimeout(chDelT); $('chDel').classList.remove('arm'); $('chDel').textContent = T('del');
+  $('chDel').hidden = !c; $('chErr').hidden = true;
+  renderSteps(); $('chainMain').hidden = true; $('chainEdit').hidden = false;
+}
+$('chainOpen').addEventListener('click', () => { $('sheet').hidden = true; openChains(); sfx.click(); });
+$('closeChain').addEventListener('click', () => { $('chain').hidden = true; sfx.whoosh(false); });
+$('chainNew').addEventListener('click', () => { openChainEdit(null); sfx.click(); });
+$('chainList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.run) startChain(b.dataset.run); else if (b.dataset.ed) { openChainEdit(b.dataset.ed); sfx.click(); }
+});
+$('chSteps').addEventListener('change', e => {
+  const t = e.target, j = +t.dataset.j, x = chE && chE.steps[j]; if (!x) return;
+  if (t.dataset.k === 'm' && chainModeOk(t.value)) { x.m = t.value; if (x.m === 'salawat') x.n = x.n || 100; else delete x.n; renderSteps(); }
+  else if (t.dataset.k === 'n') x.n = [10, 33, 100].includes(+t.value) ? +t.value : 100;
+});
+$('chSteps').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !chE) return;
+  if (b.dataset.rm !== undefined) chE.steps.splice(+b.dataset.rm, 1);
+  else if (b.dataset.up !== undefined && +b.dataset.up > 0) { const j = +b.dataset.up; [chE.steps[j - 1], chE.steps[j]] = [chE.steps[j], chE.steps[j - 1]]; }
+  else return;
+  renderSteps();
+});
+$('chAdd').addEventListener('click', () => { if (chE && chE.steps.length < 8) { chE.steps.push({ m: 'istighfar' }); renderSteps(); } });
+$('chCancel').addEventListener('click', () => openChains());
+$('chSave').addEventListener('click', () => {
+  if (!chE.steps.length) { $('chErr').textContent = T('chainNeed'); $('chErr').hidden = false; return; }
+  const name = $('chName').value.trim().slice(0, 40);
+  let c = chE.id && S.chains.find(x => x.id === chE.id);
+  if (c) { c.steps = chE.steps; if (c.pre && name && name !== chainName(c)) c.pre = ''; if (!c.pre) c.name = name; }
+  else { c = { id: 'u' + Date.now().toString(36), pre: '', name, steps: chE.steps }; S.chains.push(c); }
+  if (S.run && S.run.id === c.id) S.run.i = Math.min(S.run.i, c.steps.length - 1);
+  saveNow(); render(); openChains(); sfx.click();
+});
+$('chDel').addEventListener('click', () => {
+  const b = $('chDel');
+  if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = T('tapAgain'); chDelT = setTimeout(() => { b.classList.remove('arm'); b.textContent = T('del'); }, 2500); sfx.click(); return; }
+  S.chains = S.chains.filter(x => x.id !== chE.id);
+  if (S.run && S.run.id === chE.id) S.run = null;
+  saveNow(); render(); openChains(); sfx.whoosh(false);
+});
+
+/* ---------- تذكيرات حسب أوقات الصلاة (دون إنترنت) ---------- */
+const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+v) ? +v : 0));
+function prayLoc() {
+  const p = S.ploc || {};
+  if (NT && p.k && p.k !== '_') { const c = NT.CITIES.find(x => x.id === p.k); if (c) return { lat: c.lat, lon: c.lon, approx: false }; }
+  if (p.k === '_' && Number.isFinite(+p.lat) && Number.isFinite(+p.lon) && (+p.lat || +p.lon)) return { lat: clampN(p.lat, -90, 90), lon: clampN(p.lon, -180, 180), approx: false };
+  return NT ? NT.approxLoc() : { lat: 30, lon: 0, approx: true };
+}
+const prayTimesFor = dt => { const l = prayLoc(); return { l, t: NT.times(dt.getFullYear(), dt.getMonth() + 1, dt.getDate(), l.lat, l.lon, { method: S.pmeth, hanafi: S.hanafi }) }; };
+function renderPray() {
+  if (!NT) return;
+  $('cPray').checked = !!S.pray; $('prayOpts').hidden = !S.pray;
+  const sel = $('pCity');
+  if (sel._l !== lang) {
+    sel._l = lang;
+    sel.innerHTML = `<option value="">${T('prayApprox')}</option>` + NT.CITIES.map(c => `<option value="${c.id}">${lang === 'en' ? c.en : c.ar}</option>`).join('') + `<option value="_">${T('prayCustom')}</option>`;
+  }
+  sel.value = S.ploc.k; $('pManual').hidden = S.ploc.k !== '_'; $('pLat').value = S.ploc.lat; $('pLon').value = S.ploc.lon;
+  const pm = $('pMeth');
+  if (pm._l !== lang) { pm._l = lang; pm.innerHTML = Object.keys(NT.METHODS).map(k => `<button type="button" data-meth="${k}">${T('pm_' + k)}</button>`).join(''); }
+  pm.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.meth === S.pmeth));
+  document.querySelectorAll('#pAsr button').forEach(b => b.setAttribute('aria-pressed', (+b.dataset.asr === 1) === !!S.hanafi));
+  document.querySelectorAll('#pRef button').forEach(b => b.setAttribute('aria-pressed', b.dataset.ref === S.pref));
+  $('pOff').value = S.poff;
+  if (S.pray) {
+    const { l, t } = prayTimesFor(new Date()), f = d => d ? d.toLocaleTimeString(lang === 'en' ? 'en' : 'ar', { hour: '2-digit', minute: '2-digit', hour12: false }) : '--';
+    $('pTimes').textContent = t.fajr && t.asr ? T('prayTimes', f(t.fajr), f(t.sunrise), f(t.asr)) + (l.approx ? ' · ' + T('prayRough') : '') : T('prayNoTime');
+  }
+}
+const prayChanged = () => { saveNow(); syncSettings(); rescheduleSoon(true); updatePhase(); };
+$('cPray').addEventListener('change', e => { S.pray = e.target.checked; prayChanged(); });
+$('pCity').addEventListener('change', e => { S.ploc.k = e.target.value; prayChanged(); });
+$('pLat').addEventListener('change', e => { S.ploc.lat = clampN(e.target.value, -90, 90); prayChanged(); });
+$('pLon').addEventListener('change', e => { S.ploc.lon = clampN(e.target.value, -180, 180); prayChanged(); });
+$('pOff').addEventListener('change', e => { S.poff = Math.floor(clampN(e.target.value, 0, 120)); prayChanged(); });
+$('pMeth').addEventListener('click', e => { const b = e.target.closest('button'); if (b && NT.METHODS[b.dataset.meth]) { S.pmeth = b.dataset.meth; prayChanged(); } });
+$('pAsr').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.hanafi = b.dataset.asr === '1'; prayChanged(); } });
+$('pRef').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.pref = b.dataset.ref === 'sunrise' ? 'sunrise' : 'fajr'; prayChanged(); } });
+
 /* ---------- الإحصائيات ---------- */
 function renderStats() {
   const { n, today } = streakNow(), best = bestStreak();
@@ -1214,15 +1599,42 @@ function renderStats() {
       ? `<div class="gl"><span>${T('ofN', r.c, g.taps)}</span></div><div class="chips">${pre}</div><label class="gn"><input id="goalN" type="number" inputmode="numeric" min="1" max="100000" value="${g.taps}" dir="ltr"><span>${T('goalPerDay')}</span></label>`
       : `<div class="gl"><span>${dot(r.m)}${T('remMorning')}</span><span>${dot(r.e)}${T('remEvening')}</span></div>`) +
     `<h3>${T('last7')}</h3><div class="wk">${days.map(x => `<div class="${x.now ? 'now ' : ''}${x.g ? 'met' : ''}"><small>${x.c || ''}</small><span class="col"><i style="--h:${x.c ? Math.max(.08, x.c / mx) : 0}"></i></span><em>${x.d.toLocaleDateString(loc, { weekday: 'short' })}</em></div>`).join('')}</div>` +
+    heatHTML() +
     `<dl class="tot"><div><dt>${T('today')}</dt><dd>${S.today}</dd></div><div><dt>${T('sum7')}</dt><dd>${sum7}</dd></div><div><dt>${T('total')}</dt><dd>${S.all}</dd></div></dl>`;
+  drawConStats();
 }
-const openStats = () => { renderStats(); $('stats').hidden = false; sfx.whoosh(true); };
+let hmOff = 0;
+function heatHTML() {
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + hmOff, 1), y = first.getFullYear(), mo = first.getMonth();
+  const dim = new Date(y, mo + 1, 0).getDate(), start = lang === 'ar' ? 6 : 1, lead = (first.getDay() - start + 7) % 7;
+  const loc = lang === 'en' ? 'en' : 'ar', g = S.goal, todayKey = dayKey(), rows = [];
+  let mx = 0, sum = 0;
+  for (let d = 1; d <= dim; d++) { const r = S.hist[`${y}-${mo + 1}-${d}`], c = r ? r.c : 0; rows.push([d, c, !!(r && r.g)]); mx = Math.max(mx, c); sum += c; }
+  const ref = g.type === 'taps' ? Math.max(1, g.taps) : Math.max(33, mx);
+  const wd = Array.from({ length: 7 }, (_, i) => `<span class="wd">${new Date(2023, 0, 1 + (start + i) % 7).toLocaleDateString(loc, { weekday: 'narrow' })}</span>`).join('');
+  const cells = '<i></i>'.repeat(lead) + rows.map(([d, c, met]) => {
+    const lv = !c ? 0 : c < ref * .25 ? 1 : c < ref * .5 ? 2 : c < ref ? 3 : 4;
+    return `<button type="button" class="hd l${lv}${met ? ' met' : ''}${`${y}-${mo + 1}-${d}` === todayKey ? ' now' : ''}" aria-label="${new Date(y, mo, d).toLocaleDateString(loc, { day: 'numeric', month: 'long' })}: ${c}"></button>`;
+  }).join('');
+  const n = conStars();
+  return `<h3>${T('heatTitle')}</h3><div class="hmh"><button type="button" class="mv" data-mv="-1" aria-label="${T('monthPrev')}">‹</button><b>${first.toLocaleDateString(loc, { month: 'long', year: 'numeric' })}</b><button type="button" class="mv" data-mv="1" aria-label="${T('monthNext')}"${hmOff >= 0 ? ' disabled' : ''}>›</button></div><div class="hm">${wd}${cells}</div><p class="note" id="hmInfo">${T('monthTotal', sum)}</p>` +
+    (S.con ? `<h3>${T('conTitle')}</h3><canvas id="conCv" class="concv" aria-hidden="true"></canvas><p class="note">${T('conStars', n, CON.n.length)}</p>` : '');
+}
+function drawConStats() {
+  const cv = $('conCv'); if (!cv) return;
+  const R = 70, w = (R + 14) * 2, d = dpr(2);
+  cv.width = w * d; cv.height = w * d; cv.style.width = w + 'px'; cv.style.height = w + 'px';
+  const g = cv.getContext('2d'); g.scale(d, d); drawCon(g, w / 2, w / 2, R, conStars(), 1);
+}
+const openStats = () => { hmOff = 0; renderStats(); $('stats').hidden = false; sfx.whoosh(true); };
 $('statsBtn').addEventListener('click', openStats);
 $('statsBtn').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); openStats(); } });
 $('statsOpen').addEventListener('click', openStats);
 $('closeStats').addEventListener('click', () => { $('stats').hidden = true; sfx.whoosh(false); });
 $('statsBody').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.mv) { hmOff = Math.min(0, Math.max(-24, hmOff + +b.dataset.mv)); renderStats(); sfx.click(); return; }
+  if (b.classList.contains('hd')) { $('hmInfo').textContent = b.getAttribute('aria-label'); return; }
   if (b.dataset.gt) S.goal.type = b.dataset.gt; else if (b.dataset.gn) S.goal.taps = +b.dataset.gn; else return;
   evalGoal(true); save(); renderStats(); render(); sfx.click();
 });
@@ -1248,7 +1660,7 @@ function holdStop() { clearTimeout(holdT); holdT = 0; unBtn.classList.remove('ho
 function holdStart() {
   if (holdT) return;
   unBtn.classList.add('hold');
-  holdT = setTimeout(() => { holdT = 0; unBtn.classList.remove('hold'); setLock(false); sfx.whoosh(false); buzz(30); }, 1000);
+  holdT = setTimeout(() => { holdT = 0; unBtn.classList.remove('hold'); setLock(false); sfx.whoosh(false); buzz('long'); }, 1000);
 }
 function setLock(on) {
   locked = on; veil.hidden = !on; holdStop();
@@ -1256,7 +1668,7 @@ function setLock(on) {
   if (on) { veil._n = null; renderVeil(); try { unBtn.focus({ preventScroll: true }); } catch (e) {} }
   else { try { stage.focus({ preventScroll: true }); } catch (e) {} }
 }
-$('lockBtn').addEventListener('click', () => { if (!locked) { setLock(true); sfx.click(); buzz(20); } });
+$('lockBtn').addEventListener('click', () => { if (!locked) { setLock(true); sfx.click(); buzz('tick'); } });
 unBtn.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; try { unBtn.setPointerCapture(e.pointerId); } catch (x) {} holdStart(); });
 ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach(n => unBtn.addEventListener(n, holdStop));
 unBtn.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); holdStart(); } });
@@ -1268,10 +1680,41 @@ const FSZ = [.86, 1, 1.2, 1.42];
 function applyLook() {
   const r = document.documentElement;
   r.style.setProperty('--fs', FSZ[S.fs] || 1); r.dataset.fs = S.fs; r.classList.toggle('hc', !!S.hc);
+  r.classList.toggle('oled', S.sky === 'black'); r.classList.toggle('pace', !!S.pace && !calm);
+  $('geo').style.display = S.geo ? '' : 'none';
+  const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = S.sky === 'black' ? '#000000' : '#04060b';
+  beadA = S.sky === 'black' ? .78 : 1;
+  if (beadBuilt !== S.bead) buildBeadSprites();
+  syncTilt(); updatePhase(); refreshMoon(); skyForce = true; beadsDirty = true;
   cenDirty = true; requestAnimationFrame(() => { layoutText(); resizeBeads(); resize(); });
 }
 $('fsChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.fs = +b.dataset.fs; save(); applyLook(); syncSettings(); sfx.click(); });
 $('hcChk').addEventListener('change', e => { S.hc = e.target.checked; save(); applyLook(); });
+$('skyChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.sky = b.dataset.sky; nebDur = 900; saveNow(); applyLook(); syncSettings(); sfx.click(); });
+$('beadChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !BEADS[b.dataset.bead]) return; S.bead = b.dataset.bead; saveNow(); applyLook(); syncSettings(); sfx.tap(); });
+[['fxCon', 'con'], ['fxGeo', 'geo'], ['fxTilt', 'tilt'], ['fxMoon', 'moon'], ['fxPace', 'pace']].forEach(([id, k]) => $(id).addEventListener('change', e => { S[k] = e.target.checked; saveNow(); applyLook(); syncSettings(); }));
+$('hAdjChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.hAdj = Math.max(-2, Math.min(2, +b.dataset.adj | 0)); saveNow(); refreshMoon(); syncSettings(); sfx.click(); });
+
+/* ---------- وضع الهدوء: الحبّات والحلقة والنص فقط ---------- */
+let zen = false;
+function setZen(on) {
+  zen = !!on; document.documentElement.classList.toggle('zen', zen);
+  $('zenBtn').setAttribute('aria-pressed', zen); $('zenOut').hidden = !zen;
+  cenDirty = true;
+  requestAnimationFrame(() => { resize(); resizeBeads(); layoutText(); skyForce = true; });
+  if (zen) { try { E.stage.focus({ preventScroll: true }); } catch (e) {} }
+}
+$('zenBtn').addEventListener('click', () => { setZen(true); sfx.click(); });
+$('zenOut').addEventListener('click', () => { setZen(false); sfx.click(); });
+
+/* ---------- السماء حسب الوقت ---------- */
+function updatePhase() {
+  const l = prayLoc(), p = NT ? NT.phase(new Date(), l.approx ? null : l) : 'night';
+  if (p === skyPhase) return;
+  skyPhase = p;
+  if (S.sky === 'auto') { nebDur = 2600; skyForce = true; }
+}
+setInterval(() => { updatePhase(); refreshMoon(); }, 60000);
 
 /* ---------- أزرار الصوت والودجت (تطبيق الأندرويد فقط) ---------- */
 const plug = n => native && window.Capacitor ? ((window.Capacitor.Plugins && window.Capacitor.Plugins[n]) || (window.Capacitor.registerPlugin && window.Capacitor.registerPlugin(n))) : null;
@@ -1279,14 +1722,9 @@ const NN = plug('NoorNative');
 $('volBox').hidden = !NN;
 if (!NN) $('vtip').dataset.i = 'lockTipWeb';
 function syncVol() { if (!NN) return; try { NN.setVolumeCounting({ enabled: !!S.vol && !overlayOpen() }); } catch (e) {} }
-function volCount() {
-  if (!S.vol || overlayOpen()) return;
-  quiet = true; lastBuzz = null;
-  try { count(); } finally { quiet = false; }
-  if (S.vibe && lastBuzz != null && NN) { try { NN.vibrate({ pattern: [].concat(lastBuzz) }); } catch (e) {} }
-}
+function volCount() { if (S.vol && !overlayOpen()) count(); } // الاهتزاز يمرّ عبر المسار الأصلي داخل count()
 if (NN) { try { NN.addListener('volume', volCount); } catch (e) {} }
-$('volChk').addEventListener('change', e => { S.vol = e.target.checked; save(); syncVol(); if (S.vol && NN && S.vibe) { try { NN.vibrate({ pattern: [30] }); } catch (x) {} } });
+$('volChk').addEventListener('change', e => { S.vol = e.target.checked; save(); syncVol(); if (S.vol) buzz('tick'); });
 { const mo = new MutationObserver(syncVol); document.querySelectorAll('.overlay').forEach(o => mo.observe(o, { attributes: true, attributeFilter: ['hidden'] })); }
 
 let wT = 0;
@@ -1406,6 +1844,23 @@ function sanitize(d) {
   o.longest = int(d.longest, 0, 100000, 0);
   o.goal = { type: isObj(d.goal) && d.goal.type === 'adhkar' ? 'adhkar' : 'taps', taps: int(isObj(d.goal) ? d.goal.taps : 100, 1, 100000, 100) };
   o.fs = int(d.fs, 0, 3, 1); o.hc = bool(d.hc, false); o.vol = bool(d.vol, false);
+  o.sky = pick(d.sky, ['nebula', 'auto', 'black'], 'nebula'); o.bead = pick(d.bead, Object.keys(BEADS), 'glass');
+  ['con', 'geo', 'tilt', 'moon'].forEach(k => { o[k] = bool(d[k], true); }); o.pace = bool(d.pace, false);
+  { const a = Math.round(+d.hAdj); o.hAdj = a >= -2 && a <= 2 ? a : 0; }
+  o.pray = bool(d.pray, false); o.hanafi = bool(d.hanafi, false); o.pref = pick(d.pref, ['fajr', 'sunrise'], 'fajr'); o.poff = int(d.poff, 0, 120, 10);
+  o.pmeth = pick(d.pmeth, Object.keys(NT ? NT.METHODS : { mwl: 1 }), 'mwl');
+  { const q = isObj(d.ploc) ? d.ploc : {}, ok = typeof q.k === 'string' && (q.k === '' || q.k === '_' || (NT && NT.CITIES.some(c => c.id === q.k)));
+    const ll = (v, m) => { v = +v; return Number.isFinite(v) && Math.abs(v) <= m ? v : 0; };
+    o.ploc = { k: ok ? q.k : '', lat: ll(q.lat, 90), lon: ll(q.lon, 180) }; }
+  if (Array.isArray(d.chains)) {
+    const okStep = x => isObj(x) && typeof x.m === 'string' && (x.m in COLS ? x.m !== 'sunnah' : BUILTIN.includes(x.m) || (x.m.startsWith('c_') && o.custom.some(c => 'c_' + c.id === x.m && c.n > 0)));
+    const ids = new Set();
+    o.chains = d.chains.slice(0, 12).filter(c => isObj(c) && /^[A-Za-z0-9_-]{1,24}$/.test(String(c.id)) && !ids.has(String(c.id)) && ids.add(String(c.id)) && Array.isArray(c.steps)).map(c => ({
+      id: String(c.id), pre: ['morning', 'evening'].includes(c.pre) ? c.pre : '', name: typeof c.name === 'string' ? c.name.slice(0, 40) : '',
+      steps: c.steps.slice(0, 8).filter(okStep).map(x => x.m === 'salawat' ? { m: 'salawat', n: [10, 33, 100].includes(+x.n) ? +x.n : 100 } : { m: x.m })
+    })).filter(c => c.steps.length);
+  } else o.chains = presetChains();
+  o.run = isObj(d.run) && typeof d.run.id === 'string' ? { id: d.run.id, i: int(d.run.i, 0, 7, 0) } : null;
   o.asked = S.asked;
   o.mode = typeof d.mode === 'string' && (BUILTIN.includes(d.mode) || d.mode in COLS || (isCustom(d.mode) && seen.has(d.mode.slice(2)))) ? d.mode : 'tasbih';
   return o;
@@ -1462,5 +1917,6 @@ if (document.fonts) document.fonts.ready.then(() => { layoutText(); resize(); re
 if (window.ResizeObserver) new ResizeObserver(() => { resizeBeads(); resize(); }).observe($('beadZone'));
 applyLang(); applyLook(); syncSettings(); render(); resize(); resizeBeads(); syncVol(); takeWidget();
 bpos = cur.pos;
+if (!asked && get() > 0) { const w = widgetState(); caption(T('resumed', w.name, `${w.shown}${w.size ? '/' + w.size : ''}`), 'msg', 3200); } // استئناف من الحبّة نفسها
 requestAnimationFrame(frame);
 })();

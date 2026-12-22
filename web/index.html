@@ -32,6 +32,9 @@
     <button class="icon" id="lockBtn" type="button" aria-label="قفل العدّ" aria-pressed="false" data-ia="lockAria">
       <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path class="cl" d="M8 11V8a4 4 0 018 0v3"/><path class="op" d="M8 11V8a4 4 0 017.6-1.7"/></svg>
     </button>
+    <button class="icon" id="zenBtn" type="button" aria-label="وضع الهدوء" aria-pressed="false" data-ia="zenAria">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/></svg>
+    </button>
     <button class="icon" id="settingsBtn" type="button" aria-label="الإعدادات" data-ia="settingsAria">
       <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
     </button>
@@ -46,6 +49,8 @@
     <button type="button" data-mode="sunnah" data-i="m_sunnah">أذكار من السنة</button>
   </nav>
 
+  <div id="chainBar" hidden><button id="cbGo" type="button"><b id="cbName"></b><small id="cbStep"></small></button><button id="cbStop" type="button" data-ia="chainStop" aria-label="إيقاف القائمة"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+
   <div id="prog" hidden><span id="progTitle"></span><span id="progCount"></span><i></i></div>
 
   <main id="stage" role="button" tabindex="0" aria-label="اضغط للتسبيح" data-ia="stageAria">
@@ -58,7 +63,8 @@
     </div>
     <div id="beadZone"><canvas id="beads" aria-hidden="true"></canvas></div>
     <div id="ringBox" aria-live="polite">
-      <svg viewBox="0 0 100 100" aria-hidden="true">
+      <svg id="geo" viewBox="0 0 100 100" aria-hidden="true"><g><circle cx="50" cy="50" r="48.5"/><path d="M50.0 4.0 L96.0 50.0 L50.0 96.0 L4.0 50.0Z"/><path d="M82.5 17.5 L82.5 82.5 L17.5 82.5 L17.5 17.5Z"/><path d="M50.0 14.0 L75.5 75.5 L14.0 50.0 L75.5 24.5 L50.0 86.0 L24.5 24.5 L86.0 50.0 L24.5 75.5Z"/><circle cx="50" cy="50" r="27"/><path d="M50.0 32.0 L62.7 62.7 L32.0 50.0 L62.7 37.3 L50.0 68.0 L37.3 37.3 L68.0 50.0 L37.3 62.7Z"/></g></svg>
+      <svg viewBox="0 0 100 100" aria-hidden="true" class="rg">
         <circle cx="50" cy="50" r="47" fill="rgba(6,10,18,.62)"/>
         <circle class="track" cx="50" cy="50" r="42"/>
         <circle id="arc" class="arc" cx="50" cy="50" r="42" transform="rotate(-90 50 50)"/>
@@ -123,6 +129,31 @@
         <button type="button" data-fs="3" data-i="fs3">كبير جداً</button>
       </div>
       <label class="row"><span data-i="hc">تباين عالٍ</span><input type="checkbox" id="hcChk"></label>
+      <h3 data-i="skyHeading">السماء</h3>
+      <div class="chips" id="skyChips">
+        <button type="button" data-sky="nebula" data-i="skyNebula">سديم</button>
+        <button type="button" data-sky="auto" data-i="skyAuto">حسب الوقت</button>
+        <button type="button" data-sky="black" data-i="skyBlack">أسود نقي</button>
+      </div>
+      <p class="note" data-i="skyNote"></p>
+      <h3 data-i="beadHeading">مادة الحبّات</h3>
+      <div class="chips" id="beadChips">
+        <button type="button" data-bead="glass"><i class="sw sw-glass"></i><span data-i="bead_glass"></span></button>
+        <button type="button" data-bead="amber"><i class="sw sw-amber"></i><span data-i="bead_amber"></span></button>
+        <button type="button" data-bead="jade"><i class="sw sw-jade"></i><span data-i="bead_jade"></span></button>
+        <button type="button" data-bead="oud"><i class="sw sw-oud"></i><span data-i="bead_oud"></span></button>
+      </div>
+      <h3 data-i="fxHeading">تأثيرات السماء</h3>
+      <label class="row"><span data-i="fxCon"></span><input type="checkbox" id="fxCon"></label>
+      <label class="row"><span data-i="fxGeo"></span><input type="checkbox" id="fxGeo"></label>
+      <label class="row" id="tiltRow"><span data-i="fxTilt"></span><input type="checkbox" id="fxTilt"></label>
+      <label class="row"><span data-i="fxMoon"></span><input type="checkbox" id="fxMoon"></label>
+      <div id="hijriBox">
+        <div class="chips" id="hAdjChips" role="group" aria-label="ضبط التاريخ الهجري" data-ia="hijriAdj"></div>
+        <p class="note" id="hijriNow"></p>
+      </div>
+      <label class="row" id="paceRow"><span data-i="fxPace"></span><input type="checkbox" id="fxPace"></label>
+      <p class="note" id="paceNote" data-i="fxPaceNote"></p>
       <h3 data-i="soundHeading">صوت الحبّة</h3>
       <div class="chips" id="soundTypes">
         <button type="button" data-s="wood" data-i="wood">خشب</button>
@@ -131,6 +162,8 @@
       </div>
       <label class="row"><span data-i="soundFx">المؤثرات الصوتية</span><input type="checkbox" id="soundChk"></label>
       <label class="row"><span data-i="vibe">الاهتزاز</span><input type="checkbox" id="vibeChk"></label>
+      <button class="ghost" id="vibTest" type="button" data-i="vibTest">جرّب الاهتزاز</button>
+      <p class="note msgline" id="vibStatus" role="status" aria-live="polite"></p>
       <label class="row"><span data-i="wake">إبقاء الشاشة مضاءة</span><input type="checkbox" id="wakeChk"></label>
       <label class="row"><span data-i="voiceRow">العدّ بالصوت (بالعربية)</span><input type="checkbox" id="voiceChk"></label>
       <p class="note" data-i="voiceNote"></p>
@@ -138,7 +171,7 @@
         <label class="row"><span data-i="volRow">العدّ بأزرار الصوت</span><input type="checkbox" id="volChk"></label>
         <p class="note" data-i="volNote"></p>
       </div>
-      <button class="ghost" id="statsOpen" type="button" data-i="stats">الإحصائيات</button>
+      <div class="two"><button class="ghost" id="statsOpen" type="button" data-i="stats">الإحصائيات</button><button class="ghost" id="chainOpen" type="button" data-i="chains">قوائم الأذكار</button></div>
 
       <section id="remBox">
         <h3 data-i="remTitle">التذكيرات</h3>
@@ -148,6 +181,20 @@
           <div class="row"><span data-i="remEvening">أذكار المساء</span><input type="time" id="tEve" class="tm"><input type="checkbox" id="cEve"></div>
           <div class="row"><span data-i="remHourly">الصلاة على النبي كل ساعة</span><input type="checkbox" id="cHour"></div>
           <div class="row win" id="winRow"><span data-i="remFrom">من</span><select id="hFrom" class="tm"></select><span data-i="remTo">إلى</span><select id="hTo" class="tm"></select></div>
+          <label class="row"><span data-i="prayRow"></span><input type="checkbox" id="cPray"></label>
+          <div id="prayOpts" hidden>
+            <p class="note" data-i="prayNote"></p>
+            <div class="row win"><span data-i="prayCity"></span><select id="pCity" class="tm"></select></div>
+            <div class="row win" id="pManual" hidden><span data-i="prayLat"></span><input id="pLat" type="number" step="0.0001" min="-90" max="90" class="tm" dir="ltr"><span data-i="prayLon"></span><input id="pLon" type="number" step="0.0001" min="-180" max="180" class="tm" dir="ltr"></div>
+            <h3 data-i="prayMethod"></h3>
+            <div class="chips" id="pMeth"></div>
+            <h3 data-i="prayAsr"></h3>
+            <div class="chips" id="pAsr"><button type="button" data-asr="0" data-i="asrStd"></button><button type="button" data-asr="1" data-i="asrHan"></button></div>
+            <h3 data-i="prayRef"></h3>
+            <div class="chips" id="pRef"><button type="button" data-ref="fajr" data-i="refFajr"></button><button type="button" data-ref="sunrise" data-i="refSunrise"></button></div>
+            <div class="row win"><span data-i="prayOff"></span><input id="pOff" type="number" min="0" max="120" step="1" class="tm" dir="ltr"><span data-i="minShort"></span></div>
+            <p class="note" id="pTimes" aria-live="polite"></p>
+          </div>
           <h3 data-i="remLang">لغة الإشعارات</h3>
           <div class="chips" id="nlChips">
             <button type="button" data-nl="same" data-i="remSame">مثل التطبيق</button>
@@ -193,6 +240,26 @@
       <p class="note" data-i="occHint"></p>
       <div id="occList"></div>
       <button class="primary" id="closeOcc" type="button" data-i="close">إغلاق</button>
+    </div>
+  </div>
+
+  <div id="chain" class="overlay" hidden>
+    <div class="card form">
+      <h2 data-i="chainTitle">قوائم متسلسلة</h2>
+      <div id="chainMain">
+        <p class="note" data-i="chainHint"></p>
+        <div id="chainList"></div>
+        <button class="ghost" id="chainNew" type="button" data-i="chainNew">قائمة جديدة</button>
+        <button class="primary" id="closeChain" type="button" data-i="close">إغلاق</button>
+      </div>
+      <div id="chainEdit" hidden>
+        <label class="fld"><span data-i="chainName"></span><input id="chName" maxlength="40" autocomplete="off"></label>
+        <div id="chSteps"></div>
+        <button class="ghost" id="chAdd" type="button" data-i="chainAddStep"></button>
+        <p class="note err" id="chErr" role="alert" hidden></p>
+        <button class="primary" id="chSave" type="button" data-i="save">حفظ</button>
+        <div class="two"><button class="ghost" id="chCancel" type="button" data-i="cancel">إلغاء</button><button class="ghost danger" id="chDel" type="button" data-i="del">حذف</button></div>
+      </div>
     </div>
   </div>
 
@@ -242,6 +309,7 @@
   </button>
 </div>
 
+<button id="zenOut" type="button" aria-label="الخروج من وضع الهدوء" data-ia="zenOutAria" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/></svg></button>
 <canvas id="fx" aria-hidden="true"></canvas>
 <!--/APP-->
 <script src="i18n.js" defer></script>
@@ -249,6 +317,8 @@
 <script src="data-en.js" defer></script>
 <script src="occasions.js" defer></script>
 <script src="voice.js" defer></script>
+<script src="prayer.js" defer></script>
+<script src="haptics.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>

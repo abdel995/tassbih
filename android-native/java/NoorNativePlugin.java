@@ -3,7 +3,6 @@ package com.noor.tasbih;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
-import android.os.VibrationEffect;
 import android.os.Vibrator;
 
 import com.getcapacitor.JSArray;
@@ -49,21 +48,37 @@ public class NoorNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /** اهتزاز لكل لمسة: kind = tick | double | long | done | test. يعيد حالة الجهاز ليعرضها زر "جرّب الاهتزاز". */
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        JSObject o = new JSObject();
+        try {
+            Context ctx = getContext();
+            Vibrator v = NoorHaptic.get(ctx);
+            boolean has = NoorHaptic.has(v);
+            o.put("has", has);
+            o.put("amp", has && NoorHaptic.hasAmplitude(v));
+            o.put("sdk", Build.VERSION.SDK_INT);
+            o.put("ok", has && NoorHaptic.play(ctx, call.getString("kind", "tick")));
+        } catch (Exception e) {
+            o.put("ok", false);
+        }
+        call.resolve(o);
+    }
+
+    /** نمط حرّ (يُبقى للتوافق): [اهتزاز، توقف، ...] بالميلي ثانية */
     @PluginMethod
     public void vibrate(PluginCall call) {
         try {
             JSArray arr = call.getArray("pattern");
-            Vibrator v = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
-            if (arr != null && arr.length() > 0 && v != null && v.hasVibrator()) {
+            if (arr != null && arr.length() > 0) {
                 int n = Math.min(arr.length(), 12);
-                long[] t = new long[n + 1]; // العنصر الأول: انتظار قبل أول اهتزاز
-                t[0] = 0;
-                for (int i = 0; i < n; i++) t[i + 1] = Math.max(0, Math.min(500, arr.optLong(i, 0)));
-                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(t, -1));
-                else v.vibrate(t, -1);
+                long[] t = new long[n];
+                for (int i = 0; i < n; i++) t[i] = arr.optLong(i, 0);
+                NoorHaptic.pattern(getContext(), t);
             }
         } catch (Exception ignored) {
-            // الاهتزاز تحسين فقط: لا نُفشل العدّ بسببه
+            // الاهتزاز تحسين فقط
         }
         call.resolve();
     }
